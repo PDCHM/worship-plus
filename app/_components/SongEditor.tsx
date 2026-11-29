@@ -1414,6 +1414,7 @@ export default function SongEditor({
   // Bumped on resize / orientationchange to re-run the fit measurement.
   const [resizeTick, setResizeTick] = useState(0);
   const fitWrapRef = useRef<HTMLDivElement>(null);
+  const fitSpacerRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
@@ -2213,14 +2214,20 @@ export default function SongEditor({
     if (!fitPaged || presenting) return;
     const wrap = fitWrapRef.current;
     if (!wrap || !fitLayout) return;
+    const spacer = fitSpacerRef.current;
+    if (spacer) spacer.style.height = "0px";
     const r = wrap.getBoundingClientRect();
     const area = fitScreenArea();
     if (r.top >= area.top - 1 && r.bottom <= area.bottom + 17) return;
     const docTop = r.top + window.scrollY;
-    const target = fitLayout.mode === "screen"
+    const target = Math.max(0, Math.round(fitLayout.mode === "screen"
       ? docTop - area.top - 4
-      : Math.max(0, docTop + r.height - area.bottom);
-    window.scrollTo({ top: Math.max(0, Math.round(target)), behavior: "auto" });
+      : docTop + r.height - area.bottom));
+    // Short documents (tiny landscape phones): add just enough room below
+    // the song so the page can actually scroll up under the header.
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+    if (spacer && fitLayout.mode === "screen" && target > maxScroll) spacer.style.height = `${Math.ceil(target - maxScroll)}px`;
+    window.scrollTo({ top: target, behavior: "auto" });
   }, [fitPaged, fitLayout, fitPage, presenting]);
 
   // Guard: if a rendered page ever overflows its columns (a measurement edge
@@ -6015,6 +6022,8 @@ export default function SongEditor({
         </div>
       )}
 
+      {/* Phone Fit: extra scroll room (sized by the effect) so the page can sit under the header. */}
+      {fitPaged && !presenting && <div ref={fitSpacerRef} aria-hidden style={{ height: 0 }} />}
     </div>
   );
 }
