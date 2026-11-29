@@ -36,6 +36,8 @@ function isField(el: Element | null): el is HTMLElement {
 }
 
 function keepVisible(el: HTMLElement) {
+  // Chord fields keep themselves visible (lib/keepChordVisible) — don't double-scroll.
+  if (el.closest("[data-kb-managed]")) return;
   const vv = window.visualViewport;
   if (!vv) return;
   const r = el.getBoundingClientRect();

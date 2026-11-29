@@ -68,6 +68,7 @@ import {
   type Settings,
   type Song,
 } from "@/lib/song";
+import { keepChordVisible } from "@/lib/keepChordVisible";
 
 type ViewMode = "standard" | "split-2" | "split-3";
 
@@ -350,8 +351,13 @@ function ChordInput({
   const openedAt = useRef(0);
   const caretToEnd = (el: HTMLInputElement) => { const n = el.value.length; try { el.setSelectionRange(n, n); } catch { /* not a text input */ } };
   const afterOpeningTap = (el: HTMLInputElement) => { if (performance.now() - openedAt.current < 800) caretToEnd(el); };
+  // Keep the field above the on-screen keyboard while it's open (all platforms).
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => keepChordVisible(inputRef.current), []);
   return (
     <input
+      ref={inputRef}
+      data-kb-managed
       autoFocus
       defaultValue={defaultValue}
       size={Math.max(3, defaultValue.length + 1)}
