@@ -72,31 +72,6 @@ export default function QuickActionsPanel({
   // hidden (mirrors the floating button being hidden in the editor).
   const fitMode = readOnly && playLayout === "fit";
 
-  // Fullscreen toggle for stage use. Feature-detected in an effect (so SSR and
-  // first render agree — no hydration mismatch) and kept in sync with the
-  // browser's own fullscreenchange (Esc, gestures). Hidden where unsupported,
-  // e.g. iOS Safari on iPhone.
-  const [fsSupported, setFsSupported] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  useEffect(() => {
-    setFsSupported(
-      typeof document !== "undefined" &&
-        !!document.fullscreenEnabled &&
-        typeof document.documentElement.requestFullscreen === "function",
-    );
-    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
-    onChange();
-    document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
-    } else {
-      void document.documentElement.requestFullscreen().catch(() => {});
-    }
-  };
-
   return (
     // Bottom-anchored, so it grows UPWARD: on a short landscape screen the
     // content is taller than the space above the anchor and the top (title,
@@ -207,16 +182,6 @@ export default function QuickActionsPanel({
               onClick={() => onFitAutoChange(!fitAuto)}
               className={"relative w-10 h-6 rounded-full transition-colors " + (fitAuto ? SWITCH_ON : "bg-slate-200 dark:bg-slate-600")}>
               <span className={"absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform " + (fitAuto ? "translate-x-4" : "translate-x-0")} />
-            </button>
-          </QARow>
-        )}
-        {fsSupported && (
-          <QARow label="Fullscreen">
-            <button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-              className={"h-7 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors " + (isFullscreen ? SELECTED : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#f3f0ff] hover:text-[#6350ef]")}>
-              {isFullscreen
-                ? <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 14h3a2 2 0 0 1 2 2v3M20 10h-3a2 2 0 0 1-2-2V5M15 5v3a2 2 0 0 0 2 2h3M9 19v-3a2 2 0 0 0-2-2H4"/></svg>Exit</>
-                : <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>Enter</>}
             </button>
           </QARow>
         )}

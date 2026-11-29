@@ -1353,11 +1353,6 @@ export default function SongEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const controlsTimerRef = useRef<number | null>(null);
   const tapStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
-  // True only when THIS mount actually acquired the real Fullscreen API. Guards
-  // the fullscreenchange→exit handler so the exit fired by the OUTGOING song's
-  // element (during a cross-song remount) doesn't kick the incoming song out of
-  // present mode. On a crossed-in mount we never re-requested, so this stays false.
-  const enteredRealFsRef = useRef(false);
   // Tracks the currently-mounted song id so we can detect an IN-PLACE song swap
   // (present-mode setlist crossing keeps this instance mounted; the parent pins
   // the React key). On a real remount this re-inits at mount, so the swap effect
@@ -2348,29 +2343,16 @@ export default function SongEditor({
     setPresentControls(false);
     setPresenting(true);
     onPresentChange?.(true);
-    // Prefer the real Fullscreen API (fills the screen, hides ALL browser/app
-    // chrome). Falls back to the full-viewport overlay (presenting=true styling)
-    // when unavailable — e.g. iOS Safari/PWA, where requestFullscreen is limited.
-    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
-    // Move focus INTO the present root. In real fullscreen the OS dispatches key
-    // events to the fullscreen element (or a focused descendant); the button that
-    // triggered this is about to be hidden, so without an explicit focus, focus
-    // lands on <body> — outside the fullscreen element — and the browser swallows
-    // the arrow/space/page keys. Focus again once the fullscreen transition (which
-    // can reset focus) settles.
-    el?.focus?.();
-    try {
-      if (el?.requestFullscreen) el.requestFullscreen().then(() => { enteredRealFsRef.current = true; el?.focus?.(); }).catch(() => {});
-      else if (el?.webkitRequestFullscreen) { el.webkitRequestFullscreen(); enteredRealFsRef.current = true; el?.focus?.(); }
-    } catch { /* overlay fallback covers it */ }
+    // In-app immersive only: the presenter is a fixed full-screen layer over
+    // the app's own chrome. The browser Fullscreen API is deliberately NOT used —
+    // it made Chrome show its "drag from the top to exit" banner (over Prev/Next)
+    // on every entry, and behaved differently on iOS / iPadOS / Android. Exit is
+    // the app's own top-left button (or Esc / a pedal's Esc), the same everywhere.
+    // Move focus INTO the present root (the ▶ button that triggered this is
+    // about to be hidden) so arrow / space / page keys and pedals reach it.
+    rootRef.current?.focus?.();
   };
   const exitPresent = () => {
-    const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
-    try {
-      if (doc.fullscreenElement) void document.exitFullscreen().catch(() => {});
-      else if (doc.webkitFullscreenElement) doc.webkitExitFullscreen?.();
-    } catch { /* ignore */ }
-    enteredRealFsRef.current = false;
     setPresentUnlocked(false);
     setPresentControls(false);
     setPresenting(false);
@@ -2537,31 +2519,9 @@ export default function SongEditor({
   };
   const onPresentPointerCancel = () => { tapStartRef.current = null; };
 
-  // Track fullscreen loss (browser Esc / OS gesture) — which DEMOTES to the
-  // overlay rather than leaving performance mode — plus the keyboard/page-turner
-  // bindings. Esc is handled directly here so it also works in the overlay
-  // fallback, where no fullscreenchange fires.
+  // Keyboard / page-turner bindings while presenting. Esc exits.
   useEffect(() => {
     if (!presenting) return;
-    const doc = document as Document & { webkitFullscreenElement?: Element };
-    // Only honor a fullscreen-exit event if THIS mount actually acquired real
-    // fullscreen. During a cross-song remount the outgoing element's teardown
-    // fires fullscreenchange; without this guard it would drop the incoming song
-    // (which is in overlay mode, enteredRealFsRef=false) out of present mode.
-    // Losing real fullscreen DEMOTES to the overlay — it does NOT quit performance
-    // mode. iPadOS dismisses element fullscreen on a downward swipe, the exact
-    // gesture used to read further down a chart, so treating "left fullscreen" as
-    // "left performance mode" threw the musician out of the song mid-service. The
-    // overlay (fixed inset-0, z-9999) is already the iOS Safari/PWA path, so the
-    // chart keeps filling the screen; the controls are revealed so the Exit button
-    // is unmissable. Performance mode is now left ONLY by Exit or Esc.
-    const onFsChange = () => {
-      if (!enteredRealFsRef.current) return;
-      if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
-        enteredRealFsRef.current = false;
-        revealControls();
-      }
-    };
     // Keyboard + Bluetooth foot pedals. Pedals (AirTurn, PageFlip, Donner…)
     // present as a keyboard, so the keys below ARE pedal support:
     //   SCROLL ~one screen (85%)  ↓ ArrowDown · PageDown · Space   ↑ ArrowUp · PageUp
@@ -2591,19 +2551,14 @@ export default function SongEditor({
           e.preventDefault(); if (!e.repeat) goPrevSongRef.current(); return;
       }
     };
-    document.addEventListener("fullscreenchange", onFsChange);
-    document.addEventListener("webkitfullscreenchange", onFsChange);
-    // ONE keydown listener, on document. The fix for real fullscreen is focus, not
-    // the target: with the present root focused (below), keydown is dispatched into
-    // the fullscreen element and BUBBLES to document. Also listening on the root too
-    // would double-fire (root listener + bubbled document listener → goNext twice).
+    // ONE keydown listener, on document: with the present root focused (below),
+    // keydown BUBBLES to document. Also listening on the root would double-fire
+    // (root listener + bubbled document listener → goNext twice).
     document.addEventListener("keydown", onKey);
-    // Focus the root so keys land in the fullscreen element. Covers re-entry and a
+    // Focus the present root (the ▶ button is gone). Covers re-entry and a
     // cross-song remount where enterPresent's own focus() call didn't run.
     rootRef.current?.focus?.();
     return () => {
-      document.removeEventListener("fullscreenchange", onFsChange);
-      document.removeEventListener("webkitfullscreenchange", onFsChange);
       document.removeEventListener("keydown", onKey);
       if (controlsTimerRef.current != null) clearTimeout(controlsTimerRef.current);
     };
