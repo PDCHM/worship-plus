@@ -1193,19 +1193,21 @@ function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, 
       cancelled = true;
       return;
     }
+    const over = done || aborted; // read BEFORE cleanup(), which marks the gesture finished
     cleanup();
-    if (done || aborted) return;
+    if (over) return;
     flick(ev.clientX - x0, ev.clientY - y0);
   };
   const onTouchEnd = (ev: TouchEvent) => {
     if (!cancelled) return;          // pointerup handles the normal case
     if (ev.touches.length > 0) return;
+    const over = done || aborted || claim === false; // read BEFORE cleanup()
     cleanup();
     const t = ev.changedTouches[0];
-    if (!t || done || aborted || claim === false) return;
+    if (!t || over) return;
     flick(t.clientX - x0, t.clientY - y0);
   };
-  const onTouchCancel = () => { if (cancelled) cleanup(); };
+  const onTouchCancel = () => cleanup(); // the touch is over, however it ended
   function cleanup() {
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onEnd, true);
@@ -2510,6 +2512,11 @@ export default function SongEditor({
   }, []);
   const onFitPointerDown = (e: React.PointerEvent) => {
     if (!fitPaged || e.pointerType === "mouse") return;
+    // The first finger of a new touch means no other finger is down: forget any
+    // pointer whose end event never arrived (iOS can drop it when it takes a
+    // gesture). A stale id here made every later touch look like a second
+    // finger — "pinch, not a swipe" — so swiping stopped until a reload.
+    if (e.isPrimary) fitPointersRef.current.clear();
     fitPointersRef.current.add(e.pointerId);
     fitSwipeCleanupRef.current?.();
     fitSwipeCleanupRef.current = null;
@@ -2526,11 +2533,39 @@ export default function SongEditor({
     fitSwipeTouchMoveRef.current = swipe.onTouchMove;
   };
   // Lifting any finger that wasn't the tracked one (e.g. after a pinch).
+  // Every way a touch can end clears its pointer — and once NO finger is on
+  // the screen (touchend / touchcancel with no touches left), or the page is
+  // hidden / loses focus, everything is reset unconditionally, so the next
+  // swipe always re-arms even if an end event went missing.
   useEffect(() => {
     const drop = (ev: PointerEvent) => { fitPointersRef.current.delete(ev.pointerId); };
+    const leave = (ev: PointerEvent) => { if (ev.pointerType === "touch") fitPointersRef.current.delete(ev.pointerId); };
+    const resetAll = () => {
+      fitPointersRef.current.clear();
+      fitSwipeCleanupRef.current?.();
+      fitSwipeCleanupRef.current = null;
+      fitSwipeTouchMoveRef.current = null;
+    };
+    const touchDone = (ev: TouchEvent) => { if (ev.touches.length === 0) fitPointersRef.current.clear(); };
+    const hidden = () => { if (document.visibilityState === "hidden") resetAll(); };
     window.addEventListener("pointerup", drop, true);
     window.addEventListener("pointercancel", drop, true);
-    return () => { window.removeEventListener("pointerup", drop, true); window.removeEventListener("pointercancel", drop, true); };
+    window.addEventListener("pointerleave", leave, true);
+    window.addEventListener("touchend", touchDone, true);
+    window.addEventListener("touchcancel", touchDone, true);
+    window.addEventListener("blur", resetAll);
+    window.addEventListener("pagehide", resetAll);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pointerup", drop, true);
+      window.removeEventListener("pointercancel", drop, true);
+      window.removeEventListener("pointerleave", leave, true);
+      window.removeEventListener("touchend", touchDone, true);
+      window.removeEventListener("touchcancel", touchDone, true);
+      window.removeEventListener("blur", resetAll);
+      window.removeEventListener("pagehide", resetAll);
+      document.removeEventListener("visibilitychange", hidden);
+    };
   }, []);
 
 
