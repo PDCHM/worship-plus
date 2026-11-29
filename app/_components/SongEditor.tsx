@@ -87,6 +87,11 @@ type FitLayout = {
   startPage: number;      // page to show first (keeps the reader's place on re-pagination)
   docTop: number;         // card top in SCROLL-INDEPENDENT coordinates at measure time
   bottomLimit: number;    // page bottom limit (viewport px) at measure time
+  // Regular view only: "natural" = page sized below the card's place with the
+  // window at the top; "screen" = page sized to the whole screen area (phones),
+  // card scrolled up under the app header. Presenter: "natural".
+  mode: "natural" | "screen";
+  screenTop: number;      // app-header bottom (viewport px) used for "screen" mode
 };
 // Fit's DEFAULT minimum (A−/A+ at 0 steps): auto-fit never shrinks below this
 // on its own; past it, Fit adds pages instead. A reader can lower it with A−,
@@ -109,6 +114,21 @@ function fitBottomLimit(root: HTMLElement | null, presenting: boolean): number {
   const bar = presenting ? root?.querySelector<HTMLElement>("[data-present-bar]") : null;
   return bar ? bar.getBoundingClientRect().top - 8 : window.innerHeight - 16;
 }
+// Regular (non-presenter) view: the screen area a Fit page may use, in VIEWPORT
+// px and independent of scrolling — below the sticky app header, above the
+// phone bottom nav (or the window bottom), with the same 8–16px margins.
+function fitScreenArea(): { top: number; bottom: number } {
+  const header = document.querySelector<HTMLElement>("[data-app-header]");
+  const nav = document.querySelector<HTMLElement>("[data-bottom-nav]");
+  const top = header && getComputedStyle(header).position !== "static" ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const navTop = nav && nav.getBoundingClientRect().height > 0 ? nav.getBoundingClientRect().top - 8 : Infinity;
+  return { top, bottom: Math.min(window.innerHeight - 16, navTop) };
+}
+// Phones (shortest screen side under this) get "screen" pages: the whole screen
+// area, with the card scrolled up to sit just under the app header — the
+// song's own header/toolbars take most of a phone screen. Tablets keep the
+// "natural" page below the song header, exactly as before.
+const FIT_PHONE_MAX_SIDE = 600;
 // v2: A−/A+ used to switch Auto-fit OFF device-wide (and it stayed off for
 // every song). They now move the Fit minimum instead, so the stale v1 "false"
 // left by that trap is ignored — Auto-fit is on again unless turned off in ⚙.
@@ -2029,7 +2049,21 @@ export default function SongEditor({
 
     const top = wrap.getBoundingClientRect().top;
     const bottomLimit = fitBottomLimit(rootRef.current, presenting);
-    const avail = Math.max(140, Math.round(bottomLimit - top));
+    // Page height, independent of how far the window happens to be scrolled
+    // (opening a song keeps the previous screen's scroll, so measuring from the
+    // card's CURRENT viewport position gave pages taller than the screen on
+    // phones, and a different page count after a reload).
+    let avail: number;
+    let mode: "natural" | "screen" = "natural";
+    const area = fitScreenArea();
+    if (presenting) {
+      avail = Math.max(140, Math.round(bottomLimit - top));
+    } else {
+      const phone = Math.min(window.innerWidth, window.innerHeight) < FIT_PHONE_MAX_SIDE;
+      if (phone) { avail = Math.max(140, Math.round(area.bottom - area.top - 8)); mode = "screen"; }
+      // where the card sits with the window at the top
+      else avail = Math.max(140, Math.round(area.bottom - (top + window.scrollY)));
+    }
     wrap.style.height = `${avail}px`;
     const ws = getComputedStyle(wrap);
     const padY = parseFloat(ws.paddingTop) + parseFloat(ws.paddingBottom);
@@ -2166,10 +2200,28 @@ export default function SongEditor({
       const hit = pages.findIndex((pg) => pg.some((blk) => blk.sectionIndex === anchor.s && anchor.line >= blk.lineStart && anchor.line < blk.lineStart + Math.max(1, blk.lines.length)));
       if (hit >= 0) startPage = hit;
     }
-    setFitLayout({ key: fitKey, pages, font, cols: n, height: avail, pageH, startPage, docTop: top + fitScrollOffset(rootRef.current, presenting), bottomLimit });
+    setFitLayout({ key: fitKey, pages, font, cols: n, height: avail, pageH, startPage, docTop: top + fitScrollOffset(rootRef.current, presenting), bottomLimit, mode, screenTop: area.top });
     // fitKey captures every input that changes the layout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitMeasuring, fitKey]);
+
+  // Regular view: after a (re)measure or a page turn, scroll so the whole page
+  // is on screen — "screen" pages (phones) sit just under the app header;
+  // "natural" pages (tablets) need at most a small scroll. Only when the page
+  // isn't already fully visible, so reading isn't jolted.
+  useLayoutEffect(() => {
+    if (!fitPaged || presenting) return;
+    const wrap = fitWrapRef.current;
+    if (!wrap || !fitLayout) return;
+    const r = wrap.getBoundingClientRect();
+    const area = fitScreenArea();
+    if (r.top >= area.top - 1 && r.bottom <= area.bottom + 17) return;
+    const docTop = r.top + window.scrollY;
+    const target = fitLayout.mode === "screen"
+      ? docTop - area.top - 4
+      : Math.max(0, docTop + r.height - area.bottom);
+    window.scrollTo({ top: Math.max(0, Math.round(target)), behavior: "auto" });
+  }, [fitPaged, fitLayout, fitPage, presenting]);
 
   // Guard: if a rendered page ever overflows its columns (a measurement edge
   // case), re-pack with a slightly larger safety margin (max 3 steps).
