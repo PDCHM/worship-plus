@@ -1147,50 +1147,79 @@ function isSwipeExcluded(target: EventTarget | null, root: HTMLElement): boolean
 // .wp-swipe-zone), a SINGLE-finger move that is clearly horizontal has its
 // touchmoves preventDefault()-ed — decided on the first ~8px, before the browser
 // commits to a pan — so it can't be taken over mid-swipe. Vertical moves and
-// any multi-touch move are never prevented.
-// Returns a cleanup that removes the listeners.
+// any multi-touch move are never prevented. The touchmove handler is RETURNED
+// (not added here): the caller registers one non-passive listener on the swipe
+// area at mount, so iOS treats the moves as cancellable from the first touch.
+// If the browser takes the gesture anyway (pointercancel — iPhone Safari in the
+// presenter), tracking continues on the touch's own events and the turn is
+// decided on touchmove / touchend, as the old touch-event swipe did. A move
+// already judged vertical, or any pinch, is never turned into a page turn.
+// Returns { cleanup, onTouchMove }.
 const SWIPE_CLAIM_PX = 8;
-function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, activePointers: Set<number>): () => void {
+type PageSwipe = { cleanup: () => void; onTouchMove: (ev: TouchEvent) => void };
+function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, activePointers: Set<number>): PageSwipe {
   const id = down.pointerId, x0 = down.clientX, y0 = down.clientY, t0 = performance.now();
   let done = false;
   let aborted = false;            // second finger → pinch; stop tracking, never prevent
+  let cancelled = false;          // the browser took the pointer — follow the touch instead
   let claim: boolean | null = null; // null = undecided; true = horizontal swipe (prevent); false = vertical (leave)
   const horizontal = (dx: number, dy: number) => Math.abs(dx) > Math.abs(dy) * SWIPE_H_BIAS;
+  const turn = (forward: boolean) => { if (done) return; done = true; onTurn(forward); };
+  const flick = (dx: number, dy: number) => {
+    const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
+    if (Math.abs(dx) >= FLICK_MIN_PX && speed >= FLICK_MIN_PX_PER_MS && horizontal(dx, dy)) turn(dx < 0);
+  };
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id || done || aborted) return;
     if (activePointers.size > 1) { aborted = true; return; }
     const dx = ev.clientX - x0, dy = ev.clientY - y0;
-    if (Math.abs(dx) >= SWIPE_MIN_PX && horizontal(dx, dy)) { done = true; onTurn(dx < 0); }
+    if (Math.abs(dx) >= SWIPE_MIN_PX && horizontal(dx, dy)) turn(dx < 0);
   };
   const onTouchMove = (ev: TouchEvent) => {
     if (ev.touches.length > 1) { aborted = true; claim = false; return; } // pinch: browser's
-    if (aborted || claim === false) return;
+    if (aborted || claim === false || done) return;
     const t = ev.touches[0];
     if (!t) return;
     const dx = t.clientX - x0, dy = t.clientY - y0;
     if (claim === null && Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_CLAIM_PX) claim = horizontal(dx, dy);
     if (claim && ev.cancelable) ev.preventDefault();
+    if (cancelled && claim && Math.abs(dx) >= SWIPE_MIN_PX && horizontal(dx, dy)) turn(dx < 0);
   };
   const onEnd = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
+    if (ev.type === "pointercancel") {
+      // Keep following the touch unless it was already a vertical scroll or a pinch.
+      if (done || aborted || claim === false || ev.pointerType !== "touch") { cleanup(); return; }
+      cancelled = true;
+      return;
+    }
     cleanup();
-    if (done || aborted || ev.type === "pointercancel") return;
-    const dx = ev.clientX - x0, dy = ev.clientY - y0;
-    const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
-    if (Math.abs(dx) >= FLICK_MIN_PX && speed >= FLICK_MIN_PX_PER_MS && horizontal(dx, dy)) onTurn(dx < 0);
+    if (done || aborted) return;
+    flick(ev.clientX - x0, ev.clientY - y0);
   };
+  const onTouchEnd = (ev: TouchEvent) => {
+    if (!cancelled) return;          // pointerup handles the normal case
+    if (ev.touches.length > 0) return;
+    cleanup();
+    const t = ev.changedTouches[0];
+    if (!t || done || aborted || claim === false) return;
+    flick(t.clientX - x0, t.clientY - y0);
+  };
+  const onTouchCancel = () => { if (cancelled) cleanup(); };
   function cleanup() {
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onEnd, true);
     window.removeEventListener("pointercancel", onEnd, true);
-    window.removeEventListener("touchmove", onTouchMove, true);
+    window.removeEventListener("touchend", onTouchEnd, true);
+    window.removeEventListener("touchcancel", onTouchCancel, true);
+    aborted = true; // a late touchmove from the persistent listener is ignored
   }
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onEnd, true);
   window.addEventListener("pointercancel", onEnd, true);
-  // Non-passive: the only listener that may preventDefault (single-finger horizontal).
-  window.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
-  return cleanup;
+  window.addEventListener("touchend", onTouchEnd, true);
+  window.addEventListener("touchcancel", onTouchCancel, true);
+  return { cleanup, onTouchMove };
 }
 
 export default function SongEditor({
@@ -2059,7 +2088,9 @@ export default function SongEditor({
     let mode: "natural" | "screen" = "natural";
     const area = fitScreenArea();
     if (presenting) {
-      avail = Math.max(140, Math.round(bottomLimit - top));
+      // Never taller than the real space above the Prev/Next bar (tiny
+      // landscape phones: a 140px floor pushed the page under the bar).
+      avail = Math.max(60, Math.round(bottomLimit - top));
     } else {
       const phone = Math.min(window.innerWidth, window.innerHeight) < FIT_PHONE_MAX_SIDE;
       if (phone) { avail = Math.max(140, Math.round(area.bottom - area.top - 8)); mode = "screen"; }
@@ -2454,6 +2485,9 @@ export default function SongEditor({
   // native and stops the browser claiming horizontal drags.
   const fitPointersRef = useRef<Set<number>>(new Set());
   const fitSwipeCleanupRef = useRef<(() => void) | null>(null);
+  // The active swipe's touchmove handler, called by the ONE non-passive
+  // touchmove listener registered on the song root at mount (see below).
+  const fitSwipeTouchMoveRef = useRef<((ev: TouchEvent) => void) | null>(null);
   const turnFitPage = (forward: boolean) => {
     if (presenting) {
       // Pages first; past the first/last page, cross setlist songs (as before).
@@ -2465,11 +2499,21 @@ export default function SongEditor({
   const turnFitPageRef = useRef(turnFitPage);
   useEffect(() => { turnFitPageRef.current = turnFitPage; });
   useEffect(() => () => fitSwipeCleanupRef.current?.(), []);
+  // Registered once, up front, so iOS knows the swipe area has a non-passive
+  // touchmove listener before any touch starts (moves stay cancellable).
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onTouchMove = (ev: TouchEvent) => fitSwipeTouchMoveRef.current?.(ev);
+    root.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+    return () => root.removeEventListener("touchmove", onTouchMove, { capture: true });
+  }, []);
   const onFitPointerDown = (e: React.PointerEvent) => {
     if (!fitPaged || e.pointerType === "mouse") return;
     fitPointersRef.current.add(e.pointerId);
     fitSwipeCleanupRef.current?.();
     fitSwipeCleanupRef.current = null;
+    fitSwipeTouchMoveRef.current = null;
     if (fitPointersRef.current.size > 1) return; // second finger → pinch, not a swipe
     if (e.clientX < SWIPE_EDGE_PX || e.clientX > window.innerWidth - SWIPE_EDGE_PX) return;
     // Pinch-zoomed in (e.g. magnifying for a TV/projector): a one-finger drag
@@ -2477,7 +2521,9 @@ export default function SongEditor({
     // Prev/Next or a pedal while zoomed.
     if ((window.visualViewport?.scale ?? 1) > 1.01) return;
     if (isSwipeExcluded(e.target, e.currentTarget as HTMLElement)) return;
-    fitSwipeCleanupRef.current = trackPageSwipe(e.nativeEvent, (forward) => turnFitPageRef.current(forward), fitPointersRef.current);
+    const swipe = trackPageSwipe(e.nativeEvent, (forward) => turnFitPageRef.current(forward), fitPointersRef.current);
+    fitSwipeCleanupRef.current = swipe.cleanup;
+    fitSwipeTouchMoveRef.current = swipe.onTouchMove;
   };
   // Lifting any finger that wasn't the tracked one (e.g. after a pinch).
   useEffect(() => {
@@ -3984,6 +4030,10 @@ export default function SongEditor({
             paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 4rem)",
             paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.75rem)",
             paddingRight: "calc(env(safe-area-inset-right, 0px) + 0.75rem)",
+            // Fit (paged): the pages never scroll this layer — and the few px of
+            // scroll room it used to have gave iPhone Safari something to pan,
+            // so it took the page-turn swipe. No vertical scroll while in Fit.
+            ...(fitMode ? { overflowY: "hidden" } : null),
             // touch-action: see .wp-swipe-zone (className) — vertical drags are
             // this element's scroll, horizontal drags are the page/song swipe.
           } as React.CSSProperties
