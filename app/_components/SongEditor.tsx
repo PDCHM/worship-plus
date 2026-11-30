@@ -1633,6 +1633,32 @@ export default function SongEditor({
     ro.observe(el);
     return () => ro.disconnect();
   }, [presenting]);
+  // The presenter top bar must sit BELOW the phone's status bar. The header
+  // already pads by env(safe-area-inset-top), but some Android phones (Xiaomi)
+  // run the installed app edge-to-edge — drawing under the status bar — while
+  // reporting a 0 inset, so the title ended up behind the clock/icons. When the
+  // installed app fills the whole screen height in portrait and the inset is 0,
+  // reserve a status bar's height (28px) instead. A browser tab, or a phone that
+  // reports its inset, is unchanged.
+  const [statusBarFloor, setStatusBarFloor] = useState(0);
+  useEffect(() => {
+    if (!presenting) return;
+    const check = () => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px)";
+      document.body.appendChild(probe);
+      const inset = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+      probe.remove();
+      const installed = window.matchMedia?.("(display-mode: standalone)").matches || window.matchMedia?.("(display-mode: fullscreen)").matches;
+      const touch = window.matchMedia?.("(pointer: coarse)").matches;
+      const portrait = window.innerHeight > window.innerWidth;
+      const fillsScreen = window.innerHeight >= (window.screen?.height ?? Infinity) - 56;
+      setStatusBarFloor(installed && touch && portrait && fillsScreen && inset < 1 ? 28 : 0);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [presenting]);
   // Font stepper works in absolute px: base (from the small/medium/large pref)
   // plus the user's zoom offset, clamped to [FONT_MIN_PX, FONT_MAX_PX]. The zoom
   // offset is bounded so the resulting px exactly spans that range for whichever
@@ -4036,7 +4062,8 @@ export default function SongEditor({
               a dark tab). The root's paddingTop clears this fixed header. */}
           <div ref={presentHeaderRef} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
             className="fixed inset-x-0 top-0 z-[2] flex flex-col gap-0.5 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70"
-            style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.25rem)", paddingBottom: "0.2rem", paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.6rem)", paddingRight: "calc(env(safe-area-inset-right, 0px) + 0.6rem)" }}>
+            data-present-header
+            style={{ paddingTop: `calc(max(env(safe-area-inset-top, 0px), ${statusBarFloor}px) + 0.25rem)`, paddingBottom: "0.2rem", paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.6rem)", paddingRight: "calc(env(safe-area-inset-right, 0px) + 0.6rem)" }}>
             {/* Controls bar: back · title · # · Columns · Layout · Lock. */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[1.75rem]" data-present-controls>
               {/* Back / exit: a 44px white circle with a purple chevron — the
@@ -4054,24 +4081,38 @@ export default function SongEditor({
                 className="w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-md shadow-slate-900/10 text-[#8574f0] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-slate-700 transition-colors">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
               </button>
-              {/* Title + capo reminder. The chip only appears when a capo is set
-                  (same `(song.capo ?? 0) > 0` test as the normal-view pill) and
-                  sits INSIDE the centred title slot so the header stays
-                  symmetric; it never shrinks — the title truncates first, so
-                  "Capo N" survives on a narrow phone. Display only: the chart's
-                  chords already come through capoChord(). Key = the song's
-                  (sounding) key, as on a printed chart: "Capo 3 · Key G". */}
-              <span className="flex-1 min-w-0 flex items-center justify-center gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-slate-500 dark:text-slate-400">{song.title || "Untitled Song"}</span>
-                {(song.capo ?? 0) > 0 && (
-                  <button type="button" onClick={() => { setCapoPickerOpen((o) => !o); setTempoPanelOpen(false); setKeyPickerOpen(false); }}
-                    aria-label={`Capo ${song.capo} — tap to change`}
-                    className="shrink-0 px-1.5 py-px rounded-md bg-slate-200/70 dark:bg-slate-800/80 text-[11px] font-semibold leading-4 tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap"
-                    title={`Sounding key ${song.key} · chords shown as ${playKey(song.key, song.capo)} shapes — tap to change the capo`}>
-                    Capo {song.capo}<span className="font-normal text-slate-500 dark:text-slate-500"> · Key {song.key}</span>
-                  </button>
-                )}
+              {/* Presenter top bar: song title (left, truncates with …), then a
+                  compact Key stepper and the Capo readout (Key LEFT of Capo),
+                  then the ⚙ gear before the Lock. The title keeps a minimum
+                  width so it is never squeezed out. Key steps use the SAME
+                  transpose as Quick Actions (handleTranspose); the Capo readout
+                  opens the same capo wheel the old capo chip did. Phones: Key ·
+                  Capo move to the second line with the Columns · Layout toggles
+                  so the title keeps the room. */}
+              <span className="flex-1 min-w-[5.5rem] flex items-center" data-present-title>
+                <span className="min-w-0 truncate text-sm font-semibold text-slate-600 dark:text-slate-300" title={song.title || "Untitled Song"}>{song.title || "Untitled Song"}</span>
               </span>
+              <div className="flex items-center gap-1.5 shrink-0 max-sm:order-last" data-present-keycapo>
+                <div className="tap-vert flex items-center h-7 rounded-md bg-slate-100 dark:bg-slate-800/80" role="group" aria-label="Key">
+                  <button type="button" aria-label="Previous key"
+                    onClick={() => handleTranspose(KEYS[(KEYS.indexOf(song.key) - 1 + KEYS.length) % KEYS.length])}
+                    className="w-6 h-7 flex items-center justify-center text-slate-500 hover:text-[#6350ef] dark:text-slate-400 dark:hover:text-[#b3a3ff]">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                  </button>
+                  <span className="min-w-[1.75rem] text-center text-[13px] font-bold text-[#6350ef] dark:text-[#b3a3ff] tabular-nums" aria-live="polite" data-present-key>{song.key}</span>
+                  <button type="button" aria-label="Next key"
+                    onClick={() => handleTranspose(KEYS[(KEYS.indexOf(song.key) + 1) % KEYS.length])}
+                    className="w-6 h-7 flex items-center justify-center text-slate-500 hover:text-[#6350ef] dark:text-slate-400 dark:hover:text-[#b3a3ff]">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                  </button>
+                </div>
+                <button type="button" onClick={() => { setCapoPickerOpen((o) => !o); setTempoPanelOpen(false); setKeyPickerOpen(false); }}
+                  aria-label={`Capo ${song.capo ?? 0} — tap to change`} data-present-capo
+                  title={(song.capo ?? 0) > 0 ? `Sounding key ${song.key} · chords shown as ${playKey(song.key, song.capo)} shapes — tap to change the capo` : "No capo — tap to set one"}
+                  className="h-7 px-2 rounded-md bg-slate-100 dark:bg-slate-800/80 text-[12px] font-semibold tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-300">
+                  Capo {song.capo ?? 0}
+                </button>
+              </div>
               {diagramSymbols.length > 0 && (
                 <button type="button" title="Chord diagrams" aria-label="Toggle chord diagrams"
                   aria-pressed={presentDiagrams}
