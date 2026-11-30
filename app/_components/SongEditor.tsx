@@ -2501,6 +2501,9 @@ export default function SongEditor({
     fitSwipeCleanupRef.current?.();
     fitSwipeCleanupRef.current = null;
     fitSwipeTouchMoveRef.current = null;
+    // Markup (highlighter) on: a pen/finger stroke draws — it must never turn
+    // the page. Prev/Next still do; swipe is back as soon as markup closes.
+    if (markupMode) return;
     if (fitPointersRef.current.size > 1) return; // second finger → pinch, not a swipe
     if (e.clientX < SWIPE_EDGE_PX || e.clientX > window.innerWidth - SWIPE_EDGE_PX) return;
     // Pinch-zoomed in (e.g. magnifying for a TV/projector): a one-finger drag
@@ -3946,6 +3949,7 @@ export default function SongEditor({
     // Track a swipe when navigation could result: a setlist song (normal view) or
     // ANY song in present mode (present swipe scrolls / crosses via goNext/goPrev).
     if (!setlistContext && !presenting) return;
+    if (markupMode) return; // drawing, not swiping (see onFitPointerDown)
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, input, textarea, select, [contenteditable], [data-chip-id], [data-row-song-id], [data-chord-id]')) return;
     const t = e.touches[0];
