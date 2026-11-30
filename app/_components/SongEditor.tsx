@@ -2,7 +2,6 @@
 
 import { mixHex, readableColor } from "@/lib/contrast";
 import { SELECTED } from "@/lib/selectedStyle";
-import { backdropDismiss } from "@/lib/backdropDismiss";
 import { FEATURE_AI_CHORDS } from "@/lib/flags";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -1264,12 +1263,6 @@ export default function SongEditor({
   initialPresenting = false,
   onPresentChange,
 }: Props) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  // Header 🔗 references dropdown (relocated from the old bottom section).
-  const [refsOpen, setRefsOpen] = useState(false);
-  // Links popover placement (px, relative to its button wrapper) — keeps it on-screen.
-  const [refsPop, setRefsPop] = useState<{ left: number; width: number } | null>(null);
-  const refsMenuRef = useRef<HTMLDivElement>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   // Split Save button dropdown + the "Save as copy" title modal.
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
@@ -1660,56 +1653,17 @@ export default function SongEditor({
   // A−/A+ availability: Fit stops at the 10px floor; Scroll spans the px range.
   const canSmaller = fitMode ? fitFloor > FONT_MIN_PX : zoomOffset > zoomMin;
   const canLarger = fitMode ? fitFloor < FONT_MAX_PX : zoomOffset < zoomMax;
-  // 🔗 References + ⋯ More — rendered on the Key · Capo · Tempo line (edit /
-  // read view) and in the presenter header (that line is hidden while
-  // presenting). Only one of the two places is ever mounted, so refsMenuRef
-  // (outside-tap close for the links popover) has a single owner.
-  // References: badge with the link count when present; muted (add-only) for
-  // owner/editor when there are none; hidden entirely for members with no links
-  // to view. Tapping toggles a dropdown popover anchored below.
-  const renderRefsButton = (btnSize: string) => (songLinks.length > 0 || canEdit) && (
-            <div ref={refsMenuRef} className="relative shrink-0">
-              <button type="button" onClick={(e) => {
-                  // Place the popover under the button, right-aligned to it but
-                  // clamped inside the viewport (8px margins) at any width.
-                  const r = (e.currentTarget.parentElement ?? e.currentTarget).getBoundingClientRect();
-                  const width = Math.min(320, window.innerWidth - 16);
-                  const left = Math.max(8, Math.min(r.right - width, window.innerWidth - 8 - width));
-                  setRefsPop({ left: left - r.left, width });
-                  setRefsOpen((o) => !o);
-                }}
-                title="References" aria-label="References" aria-haspopup="menu" aria-expanded={refsOpen}
-                className={"relative " + btnSize + " rounded-lg flex items-center justify-center bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors " +
-                  (songLinks.length > 0 ? "text-slate-600 dark:text-slate-300" : "text-slate-500 dark:text-slate-500")}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                {songLinks.length > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#735fee] text-white text-[10px] font-bold leading-none flex items-center justify-center">{songLinks.length}</span>
-                )}
-              </button>
-              {refsOpen && (
-                <div role="menu"
-                  style={refsPop ? { left: refsPop.left, width: refsPop.width } : undefined}
-                  className="absolute top-full mt-1 z-40 max-h-[70vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl shadow-slate-900/20 p-3">
-                  <SongReferences
-                    variant="popover"
-                    songId={song.id}
-                    links={songLinks}
-                    canEdit={canEdit}
-                    online={online}
-                    onAdd={onAddLink}
-                    onUpdate={onUpdateLink}
-                    onDelete={onDeleteLink}
-                    onReorder={onReorderLinks}
-                    showToast={showToast}
-                  />
-                </div>
-              )}
-            </div>
-  );
-  const renderMoreButton = (btnSize: string) => (
-          <button type="button" onClick={() => setMoreOpen(true)} title="More" aria-label="More actions"
-            className={"shrink-0 " + btnSize + " rounded-lg flex items-center justify-center bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors"}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+  // ⚙ Quick Actions — the ONE menu (everything the old ⋯ More menu and the
+  // 🔗 references button held now lives in it). This gear sits at the right end
+  // of the Key · Capo · Tempo line (edit / read view) and in the presenter
+  // header just left of the Lock; same toggle as the floating gear.
+  const renderQuickActionsGear = (btnSize: string) => (
+          <button type="button" onClick={() => setQuickActionsOpen((o) => !o)} title="Quick Actions" aria-label="Quick Actions"
+            aria-expanded={quickActionsOpen} data-qa-gear
+            className={"shrink-0 " + btnSize + " rounded-lg flex items-center justify-center transition-colors " + (quickActionsOpen
+              ? "bg-[#efe9fe] text-[#6350ef] dark:bg-[#2a2440] dark:text-[#b3a3ff]"
+              : "bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300")}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
   );
 
@@ -2686,21 +2640,6 @@ export default function SongEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song.id]);
 
-  // Close the header 🔗 references popover on outside-tap or Esc. Only mounted
-  // while open, so it never affects the chart underneath.
-  useEffect(() => {
-    if (!refsOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (refsMenuRef.current && !refsMenuRef.current.contains(e.target as Node)) setRefsOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setRefsOpen(false); };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [refsOpen]);
 
   const update = (updater: (s: Song) => Song) =>
     onChange({ ...updater(song), updatedAt: Date.now() });
@@ -4153,10 +4092,9 @@ export default function SongEditor({
                   options={[{ value: "scroll", label: "Scroll" }, { value: "fit", label: "Fit" }]}
                   onChange={(v) => changePlayLayout(v as "scroll" | "fit")} />
               </div>
-              {/* 🔗 + ⋯ — the Key · Capo · Tempo line (their home in the editor)
-                  is hidden while presenting, so they live here instead: after
-                  the toggles, or (phones, where the toggles wrap below) in the
-                  top row before the Lock. */}
+              {/* Markup + ⚙ Quick Actions — after the toggles, or (phones, where
+                  the toggles wrap below) in the top row; the gear sits just
+                  left of the Lock. */}
               <div className="flex items-center gap-1.5 shrink-0">
                 {/* Markup (draw) on stage — same toggle as the toolbar's. */}
                 <button type="button" onClick={toggleMarkup}
@@ -4169,8 +4107,7 @@ export default function SongEditor({
                     : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60")}>
                   <HighlighterIcon />
                 </button>
-                {renderRefsButton("h-7 w-7")}
-                {renderMoreButton("h-7 w-7")}
+                {renderQuickActionsGear("h-7 w-7")}
               </div>
               {/* Stage Lock — ALWAYS visible (not tap-gated) so the leader can
                   always see whether edits are live. Only for people who can edit
@@ -4493,7 +4430,7 @@ export default function SongEditor({
           )}
           <span className="text-slate-300 dark:text-slate-600 max-sm:hidden">·</span>
           {/* Key line — ONE row that never wraps: Key · Capo · Tempo (every song),
-              then 🔗 + ⋯ pinned right.
+              then ⚙ Quick Actions pinned right.
               Phones: its own full-width line under the artist. */}
           <div className="flex flex-1 min-w-0 flex-nowrap items-center gap-2 max-sm:basis-full" data-key-line>
           <span className="flex min-w-0 flex-nowrap items-center gap-x-2 sm:gap-2">
@@ -4565,10 +4502,9 @@ export default function SongEditor({
             </span>
           )}
           </span>
-          {/* 🔗 + ⋯ — always pinned to the right end of this line. */}
+          {/* ⚙ Quick Actions — always pinned to the right end of this line. */}
           <span className="ml-auto shrink-0 flex items-center gap-1.5 print:hidden">
-            {renderRefsButton("h-8 w-8 sm:h-9 sm:w-9")}
-            {renderMoreButton("h-8 w-8 sm:h-9 sm:w-9")}
+            {renderQuickActionsGear("h-8 w-8 sm:h-9 sm:w-9")}
           </span>
           </div>
           {clipboard && !readOnly && (
@@ -4587,7 +4523,7 @@ export default function SongEditor({
       </div>
 
       {/* ONE row at every width ≥320px: back · columns · play | edit · markup
-          … Save. (🔗 + ⋯ live on the Key · Capo · Tempo line.) ≤360px: 4px gaps;
+          … Save. (⚙ Quick Actions lives on the Key · Capo · Tempo line.) ≤360px: 4px gaps;
           ≤340px: 2px gaps + slightly narrower Columns / Back / Play / Save
           (tap areas unchanged). */}
       <div className={"mb-3 sm:mb-5 flex flex-nowrap items-center gap-[7px] max-[361px]:gap-1 max-[341px]:gap-0.5 print:hidden" + (presenting ? " hidden" : "")}>
@@ -5798,6 +5734,30 @@ export default function SongEditor({
           onScrollSpeedChange={setScrollSpeed}
           onToggleAutoScroll={() => setAutoScrolling(o => !o)}
           onClose={() => setQuickActionsOpen(false)}
+          // Former ⋯ More / 🔗 entries — the same handlers as before.
+          tempoLabel={song.bpm != null ? `${song.bpm} BPM` : "Tempo"}
+          onOpenTempo={() => { setQuickActionsOpen(false); setTempoPanelOpen(true); setKeyPickerOpen(false); setCapoPickerOpen(false); }}
+          references={(songLinks.length > 0 || canEdit) ? (
+            <SongReferences
+              variant="popover"
+              songId={song.id}
+              links={songLinks}
+              canEdit={canEdit}
+              online={online}
+              onAdd={onAddLink}
+              onUpdate={onUpdateLink}
+              onDelete={onDeleteLink}
+              onReorder={onReorderLinks}
+              showToast={showToast}
+            />
+          ) : undefined}
+          referencesCount={songLinks.length}
+          onePage={onePage}
+          onOnePageToggle={() => setOnePage((v) => !v)}
+          onSectionStyles={() => { setQuickActionsOpen(false); setStylesPanelOpen(true); }}
+          onExport={() => { setQuickActionsOpen(false); onExport(); }}
+          onPrint={() => { setQuickActionsOpen(false); setPreviewOpen(true); }}
+          onDeleteSong={canEdit ? () => { setQuickActionsOpen(false); setConfirmDeleteOpen(true); } : undefined}
         />
       )}
 
@@ -5838,51 +5798,6 @@ export default function SongEditor({
           onPrint={onPrint}
           onClose={() => setPreviewOpen(false)}
         />
-      )}
-
-      {moreOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 print:hidden" {...backdropDismiss(() => setMoreOpen(false))}>
-          <div className="w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-slate-200 dark:border-slate-700 shadow-2xl pb-[env(safe-area-inset-bottom)] sm:pb-2" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-center pt-2.5 pb-1"><div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700" /></div>
-            <div className="py-1">
-              {([
-                { label: "Tempo & metronome", onClick: () => { setTempoPanelOpen(true); setKeyPickerOpen(false); setCapoPickerOpen(false); }, icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/></svg> },
-                ...(presenting ? [{ label: "Capo", onClick: () => { setCapoPickerOpen(true); setKeyPickerOpen(false); setTempoPanelOpen(false); }, icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="9" width="18" height="6" rx="2"/><path d="M8 5v4M12 5v4M16 5v4M8 15v4M12 15v4M16 15v4"/></svg> }] : []),
-                { label: "Section styles", onClick: () => setStylesPanelOpen(true), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg> },
-                { label: "Print", onClick: () => setPreviewOpen(true), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> },
-                { label: "Export / Share", onClick: onExport, icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> },
-                { label: autoScrolling ? "Pause auto-scroll" : "Auto-scroll", onClick: () => setAutoScrolling((o) => !o), icon: autoScrolling ? <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> : <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg> },
-                { label: "Larger text", onClick: () => adjustZoom(1), icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> },
-                { label: "Smaller text", onClick: () => adjustZoom(-1), icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> },
-                ...(readOnly ? [{ label: onePage ? "Back to normal size" : "Fit whole song to one page", onClick: () => setOnePage((v) => !v), icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg> }] : []),
-                { label: "Quick actions", onClick: () => setQuickActionsOpen(true), icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> },
-              ] as const).map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => { setMoreOpen(false); item.onClick(); }}
-                  className="w-full min-h-[48px] px-5 flex items-center gap-3.5 text-[15px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <span className="text-slate-500 dark:text-slate-400 shrink-0 w-5 flex justify-center">{item.icon}</span>
-                  {item.label}
-                </button>
-              ))}
-              {canEdit && (
-                <>
-                  <div className="my-1 border-t border-slate-200 dark:border-slate-700" />
-                  <button
-                    type="button"
-                    onClick={() => { setMoreOpen(false); setConfirmDeleteOpen(true); }}
-                    className="w-full min-h-[48px] px-5 flex items-center gap-3.5 text-[15px] text-[#d06a86] dark:text-rose-300 hover:bg-[#fbeef2] dark:hover:bg-rose-950/40 transition-colors"
-                  >
-                    <span className="shrink-0 w-5 flex justify-center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></span>
-                    Delete song
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
       )}
 
       {confirmDeleteOpen && (
@@ -6925,7 +6840,6 @@ function PresentSegmented({ label, value, options, onChange }: {
 }) {
   return (
     <div className="flex items-center gap-1" role="group" aria-label={label}>
-      <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">{label}</span>
       <div className="tap-vert flex items-center h-7 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80">
         {options.map((o) => {
           const on = o.value === value;
