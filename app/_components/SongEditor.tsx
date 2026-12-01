@@ -1118,6 +1118,46 @@ function chordColumnsForUnit(chords: Chord[], wordStart: number, labelLen: (ch: 
   });
 }
 
+// The lead-in that places a chord over its syllable: an invisible, zero-height
+// copy of the word up to the chord's character column (past the word's end,
+// padded with no-break spaces — same as the chord "room" spans). The chord
+// follows it inline, so its x is the MEASURED width of that text in whatever
+// face is showing — exact in proportional fonts as well as monospace (where
+// it equals the old column ÷ word-length × word-width). Zero height and
+// baseline-aligned, so the chord's vertical position is unchanged.
+// Several chords on one word (labels = the earlier chords' names): the lead is
+// the WIDER of "the word up to this column" and "the previous chord's lead +
+// its label + a space" — both stacked in one grid cell, so the browser takes
+// the max. Monospace: the column (chordColumnsForUnit already spaces by label
+// length) is never narrower, so positions are unchanged; proportional faces,
+// where a bold label can be wider than the letters under it, can't overlap.
+const leadText = (text: string, col: number) =>
+  col <= text.length ? text.slice(0, col) : text + "\u00a0".repeat(col - text.length);
+function leadChain(text: string, cols: number[], i: number, labels: string[], labelStyle: React.CSSProperties): React.ReactNode {
+  const own = leadText(text, cols[i]);
+  if (i === 0) return own;
+  return (
+    <span className="inline-grid">
+      <span style={{ gridArea: "1 / 1" }}>{own}</span>
+      <span style={{ gridArea: "1 / 1" }}>
+        {leadChain(text, cols, i - 1, labels, labelStyle)}
+        <span className="font-bold" style={labelStyle}>{labels[i - 1]}</span>
+        {"\u00a0"}
+      </span>
+    </span>
+  );
+}
+function ChordLead({ text, cols, idx, labels = [], labelStyle = {}, trailing }: {
+  text: string; cols: number[]; idx: number; labels?: string[]; labelStyle?: React.CSSProperties; trailing?: React.ReactNode;
+}) {
+  if (idx === 0 && !cols[0] && !trailing) return null;
+  return (
+    <span aria-hidden="true" data-chord-lead className="inline-block h-0 overflow-hidden invisible whitespace-pre align-baseline select-none">
+      {leadChain(text, cols, idx, labels, labelStyle)}{trailing}
+    </span>
+  );
+}
+
 // ── Fit page swipe (module helpers; see onFitPointerDown) ─────────────────────
 const SWIPE_EDGE_PX = 24;      // OS back/forward edge gestures
 const SWIPE_MIN_PX = 50;       // sideways travel that turns the page during the move
@@ -2080,11 +2120,18 @@ export default function SongEditor({
         })
       : null;
     if (wrap) ro?.observe(wrap);
+    // …and when a web font finishes loading. Chart faces use display: swap, so
+    // a face that arrives after the first measure (not preloaded — e.g. Lora,
+    // Atkinson) changes line widths; re-measure as on rotation (the reader's
+    // place is kept by the same anchor).
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.addEventListener?.("loadingdone", onResize);
     return () => {
       cancelAnimationFrame(raf);
       ro?.disconnect();
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("orientationchange", onResize);
+      fonts?.removeEventListener?.("loadingdone", onResize);
     };
   }, [fitMode]);
 
@@ -3182,6 +3229,25 @@ export default function SongEditor({
     // Clamp to [0, wordLen]: keeps sub-word precision (a chord can sit on any
     // syllable) but never lets it render past the word's right edge — that drift
     // pushed the grab target rightward and made dragging a chord back left hard.
+    // Measured: the nearest real character boundary under the pointer, so a
+    // chord lands on the syllable under the finger in proportional faces too
+    // (the inverse of ChordLead). Monospace boundaries are evenly spaced, so
+    // this picks the same column the old width ÷ length step did.
+    const node = el.firstChild;
+    if (node && node.nodeType === Node.TEXT_NODE && (node as Text).length === wordLen) {
+      const range = document.createRange();
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i <= wordLen; i++) {
+        if (i < wordLen) { range.setStart(node, i); range.setEnd(node, i + 1); }
+        else { range.setStart(node, i - 1); range.setEnd(node, i); }
+        const cr = range.getBoundingClientRect();
+        const bx = i < wordLen ? cr.left : cr.right;
+        const d = Math.abs(clientX - bx);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
+    }
     return Math.max(0, Math.min(wordLen, Math.round((clientX - r.left) / (r.width / wordLen))));
   };
 
@@ -5216,8 +5282,8 @@ export default function SongEditor({
                           WebkitTouchCallout: readOnly ? undefined : "none",
                           WebkitUserSelect: readOnly ? undefined : "none",
                           fontVariantEmoji: "text",
-                          // Follow the chart font picker (prefs.chartFont) — all
-                          // options are monospace, so chord alignment holds.
+                          // Follow the chart font picker (prefs.chartFont). Chords are
+                          // placed by measured text (ChordLead), so every face aligns.
                           fontFamily: lyricFontFamily,
                         }}
                       >
@@ -5310,13 +5376,13 @@ export default function SongEditor({
                                     style={u.gapAfter ? { marginRight: "0.4em" } : undefined}
                                   >
                                     {showChords && (hasWords ? (
-                                      // Word line: position each chord absolutely at
-                                      // left = (offset / wordLen) × 100% of the word's
-                                      // width, so chords spread across the word and
-                                      // past its end into the trailing space. This is
-                                      // the exact inverse of offsetWithinWord's
-                                      // (wordWidth / wordLen) char step, so a dragged
-                                      // chord lands and stays where it's dropped.
+                                      // Word line: each chord sits after a ChordLead —
+                                      // an invisible copy of the word up to its column —
+                                      // so its x is the measured width of that text (any
+                                      // face), spreading across the word and past its end
+                                      // into the trailing space. offsetWithinWord is the
+                                      // measured inverse, so a dragged chord lands and
+                                      // stays where it's dropped.
                                       <span
                                         // Tapping the EMPTY space above a word adds a
                                         // chord there, anchored to the word and to the
@@ -5346,9 +5412,10 @@ export default function SongEditor({
                                         {u.chords.map((ch, idx) => (
                                           <span
                                             key={ch.id}
-                                            className="absolute bottom-0 whitespace-nowrap pointer-events-auto"
-                                            style={{ left: `${(((chordCols ? chordCols[idx] : ch.offset ?? 0)) / Math.max(1, u.text.length)) * 100}%` }}
+                                            className="absolute bottom-0 left-0 whitespace-nowrap pointer-events-none"
                                           >
+                                            <ChordLead text={u.text} cols={chordCols ?? [ch.offset ?? 0]} idx={chordCols ? idx : 0} labels={u.chords.map((c) => displayChord(c.chord))} labelStyle={{ fontSize: chordFontSize, fontFamily: lyricFontFamily }} />
+                                            <span className="pointer-events-auto">
                                             {editingChord === ch.id && !readOnly ? (
                                               <ChordInput
                                                 defaultValue={displayChord(ch.chord)}
@@ -5359,18 +5426,21 @@ export default function SongEditor({
                                             ) : (
                                               renderChordSpan(ch)
                                             )}
+                                            </span>
                                           </span>
                                         ))}
                                         {addingHere && (
                                           <span
-                                            className="absolute bottom-0 whitespace-nowrap pointer-events-auto"
-                                            style={{ left: `${((addingChord?.offset ?? 0) / Math.max(1, u.text.length)) * 100}%` }}
+                                            className="absolute bottom-0 left-0 whitespace-nowrap pointer-events-none"
                                           >
+                                            <ChordLead text={u.text} cols={[addingChord?.offset ?? 0]} idx={0} />
+                                            <span className="pointer-events-auto">
                                             <ChordInput
                                               fontSize={chordFontSize}
                                               onCommit={(v) => commitAddChord(line.id, u.dragIndex, addingChord?.offset ?? 0, soundingChord(v))}
                                               onCancel={() => setAddingChord(null)}
                                             />
+                                            </span>
                                           </span>
                                         )}
                                         </span>
@@ -5380,15 +5450,19 @@ export default function SongEditor({
                                             than its word pushes the next word right (no chord-on-
                                             chord overlap) and a chord at the end of a row wraps
                                             WITH its word instead of hanging past the column edge.
-                                            Same characters as the lyric, so it holds for CJK as
-                                            well as monospace; positions are unchanged. */}
+                                            Same characters as the lyric (and the same measured lead
+                                            as the chord), so it holds in every face. */}
                                         {u.chords.map((ch, idx) => {
                                           const col = chordCols ? chordCols[idx] : ch.offset ?? 0;
                                           const prefix = col <= u.text.length ? u.text.slice(0, col) : u.text + "\u00a0".repeat(col - u.text.length);
                                           return (
                                             <span key={`room-${ch.id}`} aria-hidden="true" data-chord-room
                                               className="block h-0 overflow-hidden invisible whitespace-pre pointer-events-none select-none">
-                                              {prefix}
+                                              {chordCols
+                                                // Same measured lead as the chord itself (ChordLead) —
+                                                // equals prefix in monospace.
+                                                ? leadChain(u.text, chordCols, idx, u.chords.map((c) => displayChord(c.chord)), { fontSize: chordFontSize, fontFamily: lyricFontFamily })
+                                                : prefix}
                                               <span className="font-bold px-0.5" style={{ fontSize: chordFontSize, fontFamily: lyricFontFamily }}>{displayChord(ch.chord)}</span>
                                             </span>
                                           );

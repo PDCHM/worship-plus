@@ -648,7 +648,7 @@ export type SectionStyle = { chordColor: string; bold: boolean };
 
 // Which monospace family the chart body renders in. All options are monospace
 // so chord glyphs stay column-aligned over their syllables regardless of choice.
-export type ChartFont = "default" | "jetbrains" | "roboto" | "ibmplex" | "courierprime";
+export type ChartFont = "default" | "jetbrains" | "roboto" | "ibmplex" | "courierprime" | "atkinson" | "sans" | "lora";
 
 export type EditorPrefs = {
   lyricFontSize: "small" | "medium" | "large";
@@ -786,7 +786,7 @@ function parsePrefs(v: unknown): EditorPrefs {
   const s = v as Partial<EditorPrefs>;
   if (s.lyricFontSize === "small" || s.lyricFontSize === "medium" || s.lyricFontSize === "large") out.lyricFontSize = s.lyricFontSize;
   if (s.fontFamily === "mono" || s.fontFamily === "sans") out.fontFamily = s.fontFamily;
-  if (s.chartFont === "default" || s.chartFont === "jetbrains" || s.chartFont === "roboto" || s.chartFont === "ibmplex" || s.chartFont === "courierprime") out.chartFont = s.chartFont;
+  if (s.chartFont === "default" || s.chartFont === "jetbrains" || s.chartFont === "roboto" || s.chartFont === "ibmplex" || s.chartFont === "courierprime" || s.chartFont === "atkinson" || s.chartFont === "sans" || s.chartFont === "lora") out.chartFont = s.chartFont;
   if (s.chordFontSize === "small" || s.chordFontSize === "medium" || s.chordFontSize === "large") out.chordFontSize = s.chordFontSize;
   if (typeof s.showChordDiagrams === "boolean") out.showChordDiagrams = s.showChordDiagrams;
   if (s.chordDiagramInstrument === "guitar" || s.chordDiagramInstrument === "piano") out.chordDiagramInstrument = s.chordDiagramInstrument;
@@ -873,15 +873,21 @@ export const CJK_FONT_STACK =
   "'Noto Sans CJK SC', 'Source Han Sans SC', " +
   "'Microsoft YaHei', 'Microsoft JhengHei'";
 
-// Monospace family options for the chart body. The non-default options are
-// self-hosted via next/font/google (see app/layout.tsx), exposed as CSS vars on
-// <html>; each keeps a generic monospace fallback so a failed load still aligns.
+// Font options for the chart body. The web fonts are self-hosted via
+// next/font/google with display: swap (see app/layout.tsx), exposed as CSS vars
+// on <html>; each keeps a real fallback stack. Monospace and proportional faces
+// both keep chords aligned: a chord is placed after an invisible copy of the
+// word up to its syllable, so the browser measures the position in whatever
+// face is showing (see the chord anchor in SongEditor).
 export const CHART_FONT_FAMILY: Record<ChartFont, string> = {
   default:      `ui-monospace, Menlo, Consolas, 'Courier New', ${CJK_FONT_STACK}, monospace`,
   jetbrains:    `var(--font-jetbrains-mono), ui-monospace, ${CJK_FONT_STACK}, monospace`,
   roboto:       `var(--font-roboto-mono), ui-monospace, ${CJK_FONT_STACK}, monospace`,
   ibmplex:      `var(--font-ibm-plex-mono), ui-monospace, ${CJK_FONT_STACK}, monospace`,
   courierprime: `var(--font-courier-prime), ui-monospace, ${CJK_FONT_STACK}, monospace`,
+  atkinson:     `var(--font-atkinson), Arial, Helvetica, Roboto, system-ui, ${CJK_FONT_STACK}, sans-serif`,
+  sans:         `Arial, Helvetica, Roboto, system-ui, ${CJK_FONT_STACK}, sans-serif`,
+  lora:         `var(--font-lora), Georgia, 'Times New Roman', ${CJK_FONT_STACK}, serif`,
 };
 
 export const CHART_FONT_OPTIONS: { value: ChartFont; label: string }[] = [
@@ -890,11 +896,13 @@ export const CHART_FONT_OPTIONS: { value: ChartFont; label: string }[] = [
   { value: "roboto",       label: "Roboto Mono" },
   { value: "ibmplex",      label: "IBM Plex Mono" },
   { value: "courierprime", label: "Courier Prime" },
+  { value: "atkinson",     label: "Atkinson Hyperlegible" },
+  { value: "sans",         label: "Arial (clean sans)" },
+  { value: "lora",         label: "Lora (serif)" },
 ];
 
-// The chart body's font-family — always the user's chosen monospace family
-// (prefs.chartFont), the single source of truth for the chart font. Kept
-// monospace so chords stay column-aligned over their syllables.
+// The chart body's font-family — always the user's chosen family
+// (prefs.chartFont), the single source of truth for the chart font.
 export function resolveChartFontFamily(prefs: EditorPrefs): string {
   return CHART_FONT_FAMILY[prefs.chartFont];
 }

@@ -6,6 +6,8 @@ import {
   Roboto_Mono,
   IBM_Plex_Mono,
   Courier_Prime,
+  Atkinson_Hyperlegible,
+  Lora,
 } from "next/font/google";
 import "./globals.css";
 import ServiceWorkerRegister from "./_components/ServiceWorkerRegister";
@@ -56,6 +58,26 @@ const courierPrime = Courier_Prime({
   variable: "--font-courier-prime",
   weight: ["400", "700"],
   subsets: ["latin"],
+});
+
+// Proportional chart faces (picker: Atkinson Hyperlegible, Lora). swap = text
+// shows at once in the fallback stack (CHART_FONT_FAMILY) and switches when the
+// face arrives. Not preloaded: the browser fetches a face only when a chart
+// actually uses it, so nobody else downloads it.
+const atkinson = Atkinson_Hyperlegible({
+  variable: "--font-atkinson",
+  weight: ["400", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
+});
+
+const lora = Lora({
+  variable: "--font-lora",
+  weight: ["400", "700"],
+  subsets: ["latin"],
+  display: "swap",
+  preload: false,
 });
 
 // Shared marketing copy, reused across the default + social cards so they stay
@@ -187,7 +209,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} ${robotoMono.variable} ${ibmPlexMono.variable} ${courierPrime.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${jetbrainsMono.variable} ${robotoMono.variable} ${ibmPlexMono.variable} ${courierPrime.variable} ${atkinson.variable} ${lora.variable} h-full antialiased`}
     >
       <head>
         {/* Records JS errors from the very first moment (shown by ErrorOverlay). */}
