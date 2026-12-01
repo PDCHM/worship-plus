@@ -86,6 +86,12 @@ const ICON = {
       <circle cx="19" cy="12" r="1.6" />
     </svg>
   ),
+  gear: (
+    <svg width="16" height="16" {...S} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  ),
   autoScroll: (
     <svg width="16" height="16" {...S} strokeWidth={2.2}>
       <polyline points="7 5 12 10 17 5" />
@@ -218,7 +224,7 @@ const GROUPS: Group[] = [
       { icon: ICON.tempo, text: "Tempo — the BPM chip on the Key line: BPM, time signature and the metronome. In fullscreen: ⚙ Quick Actions → MUSIC → Tempo & metronome." },
       { icon: chip("Capo"), text: "Capo — on the Key line; shifts the shapes you play, the sounding key stays put. In fullscreen: tap the Capo chip, or ⚙ Quick Actions → MUSIC → Capo." },
       { icon: ICON.link, text: "References — links to recordings and resources. ⚙ Quick Actions → REFERENCE → Link / ref song." },
-      { icon: ICON.more, text: "The ⚙ gear (Quick Actions) — section styles, export / share, print and delete song: ⚙ Quick Actions → ACTIONS." },
+      { icon: ICON.gear, text: "The ⚙ gear (Quick Actions) — section styles, export / share, print and delete song: ⚙ Quick Actions → ACTIONS." },
       { icon: ICON.diagrams, text: "Chord diagrams — show the shapes for the chords in this song." },
     ],
   },
