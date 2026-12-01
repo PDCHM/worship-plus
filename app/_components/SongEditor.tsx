@@ -5667,15 +5667,13 @@ export default function SongEditor({
       )}
 
       <div data-coach="quick-actions" className={"fixed z-30 flex-col gap-2 print:hidden " + (presenting
-          // Presenting: the ONE settings gear on every screen size — small,
-          // translucent, tucked bottom-right on the bottom bar's row (never
-          // over the chart).
+          // Presenting: bottom-right on the bottom bar's row (never over the
+          // chart).
           ? "flex right-[calc(env(safe-area-inset-right,0px)+0.6rem)] bottom-[calc(env(safe-area-inset-bottom,0px)+0.6rem+3px)]"
           : "right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] md:bottom-8 hidden sm:flex")}>
-        <button type="button" onClick={() => setQuickActionsOpen(o => !o)} title="Quick Actions"
-          className={"rounded-full border flex items-center justify-center transition-[color,background-color,opacity] " + (presenting ? "w-9 h-9 shadow-sm opacity-60 hover:opacity-100 focus-visible:opacity-100 " + (quickActionsOpen ? "!opacity-100 " : "") : "w-11 h-11 shadow-lg ") + (quickActionsOpen ? "bg-[#efe9fe] text-[#6350ef] border-[#e0d6fb] dark:bg-[#2a2440] dark:text-[#b3a3ff] dark:border-[#3a3358]" : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-[#f3f0ff] dark:hover:bg-slate-700")}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
+        {/* (The ⚙ Quick Actions gear that used to sit here was removed: the
+            header carries the gear in every mode — the Key line in edit / read
+            view, the top bar in fullscreen.) */}
         {/* Auto-scroll has nothing to drive in fit mode — hide it there. */}
         {!fitMode && (
           <button type="button" onClick={() => setAutoScrolling(o => !o)} title={autoScrolling ? "Pause" : "Auto-scroll"}
