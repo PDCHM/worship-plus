@@ -68,6 +68,7 @@ import {
   type Song,
 } from "@/lib/song";
 import { keepChordVisible } from "@/lib/keepChordVisible";
+import SwipeDebug, { swipeDbg } from "./SwipeDebug"; // TEMPORARY (?swipedebug=1)
 
 type ViewMode = "standard" | "split-2" | "split-3";
 
@@ -1167,20 +1168,21 @@ function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, 
   const flick = (dx: number, dy: number) => {
     const speed = Math.abs(dx) / Math.max(1, performance.now() - t0);
     if (Math.abs(dx) >= FLICK_MIN_PX && speed >= FLICK_MIN_PX_PER_MS && horizontal(dx, dy)) turn(dx < 0);
+    if (!done) swipeDbg.noFlick(dx, dy, performance.now() - t0, { min: SWIPE_MIN_PX, flickMin: FLICK_MIN_PX, flickSpeed: FLICK_MIN_PX_PER_MS, bias: SWIPE_H_BIAS });
   };
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id || done || aborted) return;
-    if (activePointers.size > 1) { aborted = true; return; }
+    if (activePointers.size > 1) { aborted = true; swipeDbg.skip("second finger during the move → pinch"); return; }
     const dx = ev.clientX - x0, dy = ev.clientY - y0;
     if (Math.abs(dx) >= SWIPE_MIN_PX && horizontal(dx, dy)) turn(dx < 0);
   };
   const onTouchMove = (ev: TouchEvent) => {
-    if (ev.touches.length > 1) { aborted = true; claim = false; return; } // pinch: browser's
+    if (ev.touches.length > 1) { aborted = true; claim = false; swipeDbg.skip("second finger during the move → pinch"); return; } // pinch: browser's
     if (aborted || claim === false || done) return;
     const t = ev.touches[0];
     if (!t) return;
     const dx = t.clientX - x0, dy = t.clientY - y0;
-    if (claim === null && Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_CLAIM_PX) claim = horizontal(dx, dy);
+    if (claim === null && Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_CLAIM_PX) { claim = horizontal(dx, dy); swipeDbg.note(claim ? `claimed horizontal (touchmove ${ev.cancelable ? "cancelable" : "NOT cancelable"})` : "judged vertical at 8px → left to scrolling"); }
     if (claim && ev.cancelable) ev.preventDefault();
     if (cancelled && claim && Math.abs(dx) >= SWIPE_MIN_PX && horizontal(dx, dy)) turn(dx < 0);
   };
@@ -1188,7 +1190,11 @@ function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, 
     if (ev.pointerId !== id) return;
     if (ev.type === "pointercancel") {
       // Keep following the touch unless it was already a vertical scroll or a pinch.
-      if (done || aborted || claim === false || ev.pointerType !== "touch") { cleanup(); return; }
+      if (done || aborted || claim === false || ev.pointerType !== "touch") {
+        if (!done) swipeDbg.skip(claim === false ? "pointercancel after the move was judged vertical" : `pointercancel fired (${ev.pointerType}) — browser took the gesture`);
+        cleanup(); return;
+      }
+      swipeDbg.note("pointercancel fired → following touch events instead");
       cancelled = true;
       return;
     }
@@ -1201,12 +1207,13 @@ function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, 
     if (!cancelled) return;          // pointerup handles the normal case
     if (ev.touches.length > 0) return;
     const over = done || aborted || claim === false; // read BEFORE cleanup()
+    if (!done && claim === false) swipeDbg.skip("judged vertical (not horizontal enough at 8px)");
     cleanup();
     const t = ev.changedTouches[0];
     if (!t || over) return;
     flick(t.clientX - x0, t.clientY - y0);
   };
-  const onTouchCancel = () => cleanup(); // the touch is over, however it ended
+  const onTouchCancel = () => { if (!done) swipeDbg.skip("touchcancel — the system ended the touch"); cleanup(); }; // the touch is over, however it ended
   function cleanup() {
     window.removeEventListener("pointermove", onMove, true);
     window.removeEventListener("pointerup", onEnd, true);
@@ -2554,7 +2561,7 @@ export default function SongEditor({
     return () => root.removeEventListener("touchmove", onTouchMove, { capture: true });
   }, []);
   const onFitPointerDown = (e: React.PointerEvent) => {
-    if (!fitPaged || e.pointerType === "mouse") return;
+    if (!fitPaged || e.pointerType === "mouse") { swipeDbg.skip(!fitPaged ? "not in paged Fit (Scroll, or Fit still measuring)" : "mouse pointer"); return; }
     // The first finger of a new touch means no other finger is down: forget any
     // pointer whose end event never arrived (iOS can drop it when it takes a
     // gesture). A stale id here made every later touch look like a second
@@ -2566,15 +2573,16 @@ export default function SongEditor({
     fitSwipeTouchMoveRef.current = null;
     // Markup (highlighter) on: a pen/finger stroke draws — it must never turn
     // the page. Prev/Next still do; swipe is back as soon as markup closes.
-    if (markupMode) return;
-    if (fitPointersRef.current.size > 1) return; // second finger → pinch, not a swipe
-    if (e.clientX < SWIPE_EDGE_PX || e.clientX > window.innerWidth - SWIPE_EDGE_PX) return;
+    if (markupMode) { swipeDbg.skip("markup is on"); return; }
+    if (fitPointersRef.current.size > 1) { swipeDbg.skip(`${fitPointersRef.current.size} fingers down → pinch`); return; } // second finger → pinch, not a swipe
+    if (e.clientX < SWIPE_EDGE_PX || e.clientX > window.innerWidth - SWIPE_EDGE_PX) { swipeDbg.skip(`edge guard (x ${Math.round(e.clientX)} within ${SWIPE_EDGE_PX}px of the side)`); return; }
     // Pinch-zoomed in (e.g. magnifying for a TV/projector): a one-finger drag
     // moves around the magnified page — the browser's, not a page turn. Use
     // Prev/Next or a pedal while zoomed.
-    if ((window.visualViewport?.scale ?? 1) > 1.01) return;
-    if (isSwipeExcluded(e.target, e.currentTarget as HTMLElement)) return;
-    const swipe = trackPageSwipe(e.nativeEvent, (forward) => turnFitPageRef.current(forward), fitPointersRef.current);
+    if ((window.visualViewport?.scale ?? 1) > 1.01) { swipeDbg.skip(`zoomed in (${(window.visualViewport?.scale ?? 1).toFixed(2)}× > 1.01)`); return; }
+    if (isSwipeExcluded(e.target, e.currentTarget as HTMLElement)) { swipeDbg.skip("started on a control / presenter bar / sideways-scrolling strip"); return; }
+    const swipe = trackPageSwipe(e.nativeEvent, (forward) => { swipeDbg.turned(forward, fitPage, fitPageCount, presenting, !!setlistContext); turnFitPageRef.current(forward); }, fitPointersRef.current);
+    swipeDbg.armed();
     fitSwipeCleanupRef.current = swipe.cleanup;
     fitSwipeTouchMoveRef.current = swipe.onTouchMove;
   };
@@ -4117,6 +4125,8 @@ export default function SongEditor({
       onPointerUp={onPresentPointerUp}
       onPointerCancel={onPresentPointerCancel}
     >
+      {/* TEMPORARY: renders nothing unless the URL has ?swipedebug=1 */}
+      <SwipeDebug page={fitPage} pageCount={fitPageCount} paged={fitPaged} markup={markupMode} presenting={presenting} />
       {/* ── Fullscreen performance-mode overlay UI (over the same chart) ── */}
       {presenting && (
         <>
