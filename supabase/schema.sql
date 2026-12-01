@@ -648,6 +648,54 @@ revoke all on function public.accept_invite(text, uuid) from public;
 grant execute on function public.lookup_invite(text, uuid) to authenticated;
 grant execute on function public.accept_invite(text, uuid) to authenticated;
 
+-- invite_preview: read-only data for the personalised /join page + link
+-- preview. Anon-callable; one row only while the slot is claimable. See
+-- migrations/20261201120000_invite_preview.sql.
+create or replace function public.invite_preview(p_token text, p_slot uuid)
+returns table (
+  display_name       text,
+  role               text,
+  instrument         text,
+  instrument_detail  text,
+  group_name         text,
+  leader_name        text
+)
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select
+    case when gm.display_name ~ '@' then null else nullif(btrim(gm.display_name), '') end,
+    gm.role,
+    gm.instrument,
+    nullif(btrim(gm.instrument_detail), ''),
+    g.name,
+    (
+      select case when n ~ '@' then null else n end
+      from (
+        select coalesce(nullif(btrim(p.full_name), ''), nullif(btrim(lm.display_name), '')) as n
+        from public.group_members lm
+        left join public.profiles p on p.id = lm.user_id
+        where lm.group_id = g.id and lm.role = 'leader' and lm.user_id is not null
+        order by lm.id
+        limit 1
+      ) l
+    )
+  from public.groups g
+  join public.group_members gm on gm.group_id = g.id
+  where p_token is not null
+    and p_slot  is not null
+    and g.invite_token = p_token
+    and gm.id          = p_slot
+    and gm.status      = 'pending'
+    and gm.user_id     is null
+  limit 1;
+$$;
+
+revoke all on function public.invite_preview(text, uuid) from public;
+grant execute on function public.invite_preview(text, uuid) to anon, authenticated;
+
 drop trigger if exists groups_after_insert_owner on public.groups;
 create trigger groups_after_insert_owner
   after insert on public.groups
