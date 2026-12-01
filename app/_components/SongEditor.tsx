@@ -1659,6 +1659,69 @@ export default function SongEditor({
     window.addEventListener("resize", check);
     return () => window.removeEventListener("resize", check);
   }, [presenting]);
+  // Fullscreen top bar — width cascade. The bar measures its OWN width (never
+  // the device) and, as room runs out, steps down in this order:
+  //   0  everything full, one line
+  //   1  ✎ markup folds into ⚙ Quick Actions (Tools → Highlighter / markup)
+  //   2  Columns + Scroll/Fit become compact chips (each opens its full picker)
+  //   3  Key · Capo (+ the chips) wrap to a second line
+  // Back, title, Key/Capo, #, ⚙ and Lock are always shown. Presentation only:
+  // every control keeps its exact behaviour. Widths of pieces that are folded
+  // away are remembered from when they were last on screen, so the decision
+  // never depends on the current fold (no flip-flopping).
+  const presentControlsRef = useRef<HTMLDivElement>(null);
+  const [presentFold, setPresentFold] = useState<0 | 1 | 2 | 3>(0);
+  const [presentPick, setPresentPick] = useState<null | "columns" | "layout">(null);
+  const presentWidths = useRef<{ markup: number; compact: number; full: Record<string, number> }>({ markup: 34, compact: 0, full: {} });
+  const measurePresentBar = useCallback(() => {
+    const row = presentControlsRef.current;
+    if (!row) return;
+    const w = (sel: string) => row.querySelector(sel)?.getBoundingClientRect().width ?? 0;
+    const c = presentWidths.current;
+    const key = row.dataset.cols ?? "4";
+    const mk = row.querySelector('[data-pw="markup"]');
+    if (mk) c.markup = mk.getBoundingClientRect().width + 6;
+    const tg = row.querySelector<HTMLElement>("[data-present-toggles]");
+    if (tg) { const tw = tg.getBoundingClientRect().width; if (tg.dataset.compact) c.compact = tw; else c.full[key] = tw; }
+    const full = c.full[key] ?? (key === "3" ? (c.full["4"] ?? 300) - 26 : (c.full["3"] ?? 274) + 26);
+    const compact = c.compact || 118;
+    const t = row.querySelector<HTMLElement>("[data-present-title] > span");
+    const title = Math.max(88, Math.min(160, (t?.scrollWidth ?? 0) + 2));
+    const items = row.querySelectorAll(":scope > :not([data-pw-break])").length;
+    const fixed = w('[data-pw="back"]') + title + w("[data-present-keycapo]") + w('[aria-label="Toggle chord diagrams"]') + w("[data-qa-gear]") + w("[data-present-lock]") + Math.max(0, items - 1) * 8 + 2;
+    const avail = row.clientWidth;
+    const need1 = fixed + full;
+    const next = need1 + c.markup <= avail ? 0 : need1 <= avail ? 1 : fixed + compact <= avail ? 2 : 3;
+    setPresentFold((f) => (f === next ? f : next));
+    if (next < 2) setPresentPick(null);
+  }, []);
+  useLayoutEffect(() => {
+    const row = presentControlsRef.current;
+    if (!presenting || !row) return;
+    measurePresentBar();
+    // Re-measure on any size change (rotate, split-screen, window resize) and
+    // whenever the bar's content changes (title, key, capo, Lock label, #).
+    const ro = new ResizeObserver(() => measurePresentBar());
+    const observe = () => {
+      ro.disconnect();
+      ro.observe(row);
+      for (const k of Array.from(row.children)) ro.observe(k);
+    };
+    observe();
+    const mo = new MutationObserver(() => { observe(); measurePresentBar(); });
+    mo.observe(row, { childList: true, subtree: true, characterData: true });
+    document.fonts?.ready.then(() => measurePresentBar()).catch(() => {});
+    return () => { ro.disconnect(); mo.disconnect(); };
+  }, [presenting, measurePresentBar]);
+  // A compact chip's picker closes on any tap outside it.
+  useEffect(() => {
+    if (!presentPick) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.("[data-present-pick-wrap]")) setPresentPick(null);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [presentPick]);
   // Font stepper works in absolute px: base (from the small/medium/large pref)
   // plus the user's zoom offset, clamped to [FONT_MIN_PX, FONT_MAX_PX]. The zoom
   // offset is bounded so the resulting px exactly spans that range for whichever
@@ -4068,8 +4131,11 @@ export default function SongEditor({
             className="fixed inset-x-0 top-0 z-[2] flex flex-col gap-0.5 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70"
             data-present-header
             style={{ paddingTop: `calc(max(env(safe-area-inset-top, 0px), ${statusBarFloor}px) + 0.25rem)`, paddingBottom: "0.2rem", paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.6rem)", paddingRight: "calc(env(safe-area-inset-right, 0px) + 0.6rem)" }}>
-            {/* Controls bar: back · title · # · Columns · Layout · Lock. */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[1.75rem]" data-present-controls>
+            {/* Controls bar: back · title · Key/Capo · # · Columns · Layout · ✎ · ⚙ · Lock.
+                Width cascade (presentFold, measured above): ✎ folds into ⚙ →
+                Columns / Layout become chips → Key · Capo wrap to line 2. */}
+            <div ref={presentControlsRef} data-cols={narrowScreen ? "3" : "4"} data-present-fold={presentFold}
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[1.75rem]" data-present-controls>
               {/* Back / exit: a 44px white circle with a purple chevron — the
                   same look as the floating ⚙️ / ▶ / zoom circles — identical in
                   portrait and landscape, phone and tablet. The header already
@@ -4078,7 +4144,7 @@ export default function SongEditor({
                   screen edge for its pull-down gesture, which swallowed taps on
                   the old 6px-from-the-top chevron — so when the top inset is 0
                   the button drops ~10px clear of that edge. */}
-              <button type="button" onClick={exitPresent}
+              <button type="button" onClick={exitPresent} data-pw="back"
                 aria-label="Exit performance mode"
                 title="Exit performance mode"
                 style={{ marginTop: "max(0px, calc(10px - env(safe-area-inset-top, 0px)))" }}
@@ -4090,13 +4156,14 @@ export default function SongEditor({
                   then the ⚙ gear before the Lock. The title keeps a minimum
                   width so it is never squeezed out. Key steps use the SAME
                   transpose as Quick Actions (handleTranspose); the Capo readout
-                  opens the same capo wheel the old capo chip did. Phones: Key ·
-                  Capo move to the second line with the Columns · Layout toggles
-                  so the title keeps the room. */}
+                  opens the same capo wheel the old capo chip did. When the bar
+                  runs out of room (fold 3) Key · Capo move to the second line
+                  with the Columns · Layout chips so the title keeps the room. */}
               <span className="flex-1 min-w-[5.5rem] flex items-center" data-present-title>
                 <span className="min-w-0 truncate text-sm font-semibold text-slate-600 dark:text-slate-300" title={song.title || "Untitled Song"}>{song.title || "Untitled Song"}</span>
               </span>
-              <div className="flex items-center gap-1.5 shrink-0 max-sm:order-last" data-present-keycapo>
+              {presentFold >= 3 && <span data-pw-break aria-hidden="true" className="basis-full h-0 order-[10]" />}
+              <div className={"flex items-center gap-1.5 shrink-0" + (presentFold >= 3 ? " order-[11]" : "")} data-present-keycapo>
                 <div className="tap-vert flex items-center h-7 rounded-md bg-slate-100 dark:bg-slate-800/80" role="group" aria-label="Key">
                   <button type="button" aria-label="Previous key"
                     onClick={() => handleTranspose(KEYS[(KEYS.indexOf(song.key) - 1 + KEYS.length) % KEYS.length])}
@@ -4127,9 +4194,12 @@ export default function SongEditor({
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="19" x2="20" y2="19"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
                 </button>
               )}
-              {/* Columns · Layout — compact view toggles; never blocked by the Lock.
-                  Narrow phones: they wrap to their own line under the title. */}
-              <div className="flex items-center justify-center gap-2.5 shrink-0 max-sm:order-last max-sm:basis-full" data-present-toggles>
+              {/* Columns · Layout — never blocked by the Lock. Full segmented
+                  toggles while they fit; otherwise (fold ≥ 2) two compact chips
+                  — Columns = bars glyph (1/2/3 bars, "A" = Auto), Layout = ↕ +
+                  its label — each opening the SAME full toggle in a popover. */}
+              {presentFold < 2 ? (
+              <div className="flex items-center justify-center gap-2.5 shrink-0" data-present-toggles>
                 <PresentSegmented label="Columns" value={String(columnPref)}
                   options={(narrowScreen ? ["auto", "1", "2"] : ["auto", "1", "2", "3"]).map((v) => ({ value: v, label: v === "auto" ? "Auto" : v }))}
                   onChange={(v) => switchView(v === "auto" ? "auto" : viewModeFor(Number(v) as 1 | 2 | 3))} />
@@ -4137,12 +4207,61 @@ export default function SongEditor({
                   options={[{ value: "scroll", label: "Scroll" }, { value: "fit", label: "Fit" }]}
                   onChange={(v) => changePlayLayout(v as "scroll" | "fit")} />
               </div>
-              {/* Markup + ⚙ Quick Actions — after the toggles, or (phones, where
-                  the toggles wrap below) in the top row; the gear sits just
-                  left of the Lock. */}
+              ) : (
+              <div className={"flex items-center gap-1.5 shrink-0" + (presentFold >= 3 ? " order-[12]" : "")} data-present-toggles data-compact="1">
+                <div className="relative" data-present-pick-wrap>
+                  <button type="button" data-present-chip="columns" title="Columns"
+                    aria-haspopup="true" aria-expanded={presentPick === "columns"}
+                    aria-label={`Columns: ${columnPref === "auto" ? "Auto" : columnPref} — tap to change`}
+                    onClick={() => setPresentPick((p) => (p === "columns" ? null : "columns"))}
+                    className={"tap-vert h-7 min-w-[2.25rem] px-2 rounded-md flex items-center justify-center bg-slate-100 dark:bg-slate-800/80 text-[#6350ef] dark:text-[#b3a3ff] " + (presentPick === "columns" ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+                    {columnPref === "auto" ? (
+                      <span className="text-[13px] font-bold leading-none">A</span>
+                    ) : (
+                      <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+                        {Array.from({ length: columnPref }, (_, i) => {
+                          const bw = columnPref === 1 ? 6 : columnPref === 2 ? 5 : 3.6;
+                          const gap = columnPref === 3 ? 1.6 : 2;
+                          const x0 = (16 - (columnPref * bw + (columnPref - 1) * gap)) / 2;
+                          return <rect key={i} x={x0 + i * (bw + gap)} y="1" width={bw} height="12" rx="1" fill="currentColor" />;
+                        })}
+                      </svg>
+                    )}
+                  </button>
+                  {presentPick === "columns" && (
+                    <div data-present-pick="columns" className="absolute left-0 top-full mt-1 z-10 p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl">
+                      <PresentSegmented label="Columns" value={String(columnPref)}
+                        options={(narrowScreen ? ["auto", "1", "2"] : ["auto", "1", "2", "3"]).map((v) => ({ value: v, label: v === "auto" ? "Auto" : v }))}
+                        onChange={(v) => { switchView(v === "auto" ? "auto" : viewModeFor(Number(v) as 1 | 2 | 3)); setPresentPick(null); }} />
+                    </div>
+                  )}
+                </div>
+                <div className="relative" data-present-pick-wrap>
+                  <button type="button" data-present-chip="layout" title="Layout"
+                    aria-haspopup="true" aria-expanded={presentPick === "layout"}
+                    aria-label={`Layout: ${playLayout === "fit" ? "Fit" : "Scroll"} — tap to change`}
+                    onClick={() => setPresentPick((p) => (p === "layout" ? null : "layout"))}
+                    className={"tap-vert h-7 px-2 rounded-md flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 text-[12px] font-medium text-[#6350ef] dark:text-[#b3a3ff] " + (presentPick === "layout" ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="12" y1="3" x2="12" y2="21"/><polyline points="7 8 12 3 17 8"/><polyline points="7 16 12 21 17 16"/></svg>
+                    {playLayout === "fit" ? "Fit" : "Scroll"}
+                  </button>
+                  {presentPick === "layout" && (
+                    <div data-present-pick="layout" className="absolute right-0 top-full mt-1 z-10 p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl">
+                      <PresentSegmented label="Layout" value={playLayout}
+                        options={[{ value: "scroll", label: "Scroll" }, { value: "fit", label: "Fit" }]}
+                        onChange={(v) => { changePlayLayout(v as "scroll" | "fit"); setPresentPick(null); }} />
+                    </div>
+                  )}
+                </div>
+              </div>
+              )}
+              {/* Markup + ⚙ Quick Actions — after the toggles; the gear sits
+                  just left of the Lock. When room runs out (fold ≥ 1) ✎ folds
+                  into ⚙ (Tools → Highlighter / markup). */}
               <div className="flex items-center gap-1.5 shrink-0">
                 {/* Markup (draw) on stage — same toggle as the toolbar's. */}
-                <button type="button" onClick={toggleMarkup}
+                {presentFold < 1 && (
+                <button type="button" onClick={toggleMarkup} data-pw="markup"
                   disabled={!online && !markupMode}
                   title={!online && !markupMode ? "Markup needs a connection" : markupMode ? "Exit markup mode" : "Markup — draw on the chart"}
                   aria-pressed={markupMode}
@@ -4152,6 +4271,7 @@ export default function SongEditor({
                     : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60")}>
                   <HighlighterIcon />
                 </button>
+                )}
                 {renderQuickActionsGear("h-7 w-7")}
               </div>
               {/* Stage Lock — ALWAYS visible (not tap-gated) so the leader can
@@ -5801,6 +5921,9 @@ export default function SongEditor({
           onExport={() => { setQuickActionsOpen(false); onExport(); }}
           onPrint={() => { setQuickActionsOpen(false); setPreviewOpen(true); }}
           onDeleteSong={canEdit ? () => { setQuickActionsOpen(false); setConfirmDeleteOpen(true); } : undefined}
+          onToggleMarkup={presenting && presentFold >= 1 ? () => { setQuickActionsOpen(false); toggleMarkup(); } : undefined}
+          markupOn={markupMode}
+          markupDisabled={!online && !markupMode}
         />
       )}
 
