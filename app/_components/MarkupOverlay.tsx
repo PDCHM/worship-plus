@@ -66,7 +66,19 @@ const COLORS = ["#111827", "#EF4444", "#F97316", "#EAB308", "#22C55E", "#3B82F6"
 // draws a genuinely thin line — the rendered nib is width × PEN_SIZE_MULT × box
 // scale, then pressure-modulated by perfect-freehand (see PEN_OPTS).
 const WIDTHS = [2, 4, 7];
-const HL_OPACITY = 0.35;
+// Highlighter: a solid, clearly-visible band (new marks are saved at this
+// opacity; older, fainter marks are drawn at least this strong).
+const HL_OPACITY = 0.55;
+// Drawn band reaches past the word box by this fraction of its height, top and
+// bottom, so it covers the full line of text (ascenders to descenders) like a
+// real highlighter. Display only: the word-range anchor and the rects used for
+// erasing are unchanged.
+const HL_BAND_EXTRA = 0.12;
+const hlBand = (r: Box): Box => { const e = Math.round(r.h * HL_BAND_EXTRA); return { x: r.x, y: r.y - e, w: r.w, h: r.h + 2 * e }; };
+// Light: multiply keeps dark text crisp under the colour. Dark: screen keeps
+// light text bright and still lays a visible colour band over the dark page
+// (multiply on a dark page all but vanished).
+const HL_BLEND = "mix-blend-multiply dark:mix-blend-screen";
 const HL_PAD = 2; // px padding around a highlight row-run
 const ERASE_PAD = 8;
 // Word/chord localization thresholds (tunable). Width gate = max(1.8× element,
@@ -839,21 +851,22 @@ export default function MarkupOverlay({
       >
         {/* Highlights first (under freehand ink); multiply blend = highlighter look. */}
         {highlights.map((h) =>
-          h.rects.map((r, i) => (
+          h.rects.map(hlBand).map((r, i) => (
             <rect
               key={`${h.id}:${i}`}
+              data-hl-band
               x={r.x}
               y={r.y}
               width={r.w}
               height={r.h}
               rx={rectRx(r.h)}
               fill={h.color}
-              fillOpacity={h.opacity}
-              style={{ mixBlendMode: "multiply" }}
+              fillOpacity={Math.max(h.opacity, HL_OPACITY)}
+              className={HL_BLEND}
             />
           )),
         )}
-        {hlPreview.map((r, i) => (
+        {hlPreview.map(hlBand).map((r, i) => (
           <rect
             key={`prev:${i}`}
             x={r.x}
@@ -863,7 +876,7 @@ export default function MarkupOverlay({
             rx={rectRx(r.h)}
             fill={color}
             fillOpacity={HL_OPACITY}
-            style={{ mixBlendMode: "multiply" }}
+            className={HL_BLEND}
           />
         ))}
         {paths.map((pr) =>
@@ -878,10 +891,10 @@ export default function MarkupOverlay({
               fill="none"
               stroke={pr.color}
               strokeWidth={pr.width}
-              strokeOpacity={pr.opacity}
+              strokeOpacity={Math.max(pr.opacity, HL_OPACITY)}
               strokeLinecap="round"
               strokeLinejoin="round"
-              style={{ mixBlendMode: "multiply" }}
+              className={HL_BLEND}
             />
           ),
         )}
