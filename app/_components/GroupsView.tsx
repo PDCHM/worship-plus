@@ -65,7 +65,7 @@ export type GroupsViewProps = {
   // Optional: drive team selection from the parent (so the left-nav highlight
   // tracks the open team). Falls back to internal state when not provided.
   selectedTeamId?: string | null;
-  // Which tab the Leader view opens on (Back from a Shared Songs song → "songs").
+  // Which tab the Leader view opens on (Back from a Song Bank song → "songs").
   initialTeamTab?: "members" | "songs";
   onSelectTeam?: (id: string | null) => void;
 };
@@ -358,7 +358,7 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
         {(["members","songs"] as const).map(t => (
           <button key={t} type="button" onClick={() => setTab(t)}
             className={"h-8 px-4 rounded-lg text-sm font-medium whitespace-nowrap transition-colors "+(tab===t?"bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm":"text-slate-600 dark:text-slate-400")}>
-            {t==="members"?`Members (${members.length})`:`Shared Songs (${sharedSongs.length})`}
+            {t==="members"?`Members (${members.length})`:`Song Bank (${sharedSongs.length})`}
           </button>
         ))}
       </div>
@@ -369,16 +369,26 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
       )}
       {tab==="songs" && (
         <div>
+          {sharedSongs.length===0 ? (
+            /* Empty Song Bank: explain what it's for — and that setlist songs are
+               already shared — so nobody re-adds a whole setlist here. */
+            <div data-song-bank-empty className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-5 py-8 text-center">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Your team&apos;s song bank</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-snug mt-1.5 max-w-sm mx-auto">Songs you want the team to have on hand — new songs to learn, references, favourites — beyond this week&apos;s set.</p>
+              <p className="mt-4 mx-auto max-w-sm rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-500 dark:text-slate-400 leading-snug text-left">Songs in a team setlist are already shared with the team, so they don&apos;t need to be added here.</p>
+              <button type="button" onClick={() => setAddSongsOpen(true)}
+                className="mt-5 h-7 px-2.5 rounded-lg bg-[#735fee] text-white text-[13px] font-medium hover:bg-[#6650e6] inline-flex items-center gap-1 whitespace-nowrap">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Add Songs
+              </button>
+            </div>
+          ) : (<>
           <div className="flex items-start justify-between gap-3 mb-3">
-            <p className="min-w-0 text-xs text-slate-500 dark:text-slate-500 leading-snug pt-1">Songs shared directly with the team — setlist songs live inside each setlist.</p>
+            <p className="min-w-0 text-xs text-slate-500 dark:text-slate-500 leading-snug pt-1">Songs the team keeps on hand — setlist songs are already shared.</p>
             <button type="button" onClick={() => setAddSongsOpen(true)}
               className="shrink-0 h-7 px-2.5 rounded-lg bg-[#735fee] text-white text-[13px] font-medium hover:bg-[#6650e6] flex items-center gap-1 whitespace-nowrap">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Add Songs
             </button>
           </div>
-          {sharedSongs.length===0 ? (
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-12 text-center text-sm text-slate-500">No songs shared yet.</div>
-          ) : (
             <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
               {sharedSongs.map((song, idx) => (
                 <div key={song.id} className={"flex items-center gap-3 px-4 py-3 group "+(idx<sharedSongs.length-1?"border-b border-slate-100 dark:border-slate-800":"")}>
@@ -396,7 +406,7 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
                 </div>
               ))}
             </div>
-          )}
+          </>)}
         </div>
       )}
       <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />
@@ -953,7 +963,7 @@ function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
         Teams
       </button>
       <div className="flex items-start justify-between mb-6">
-        <div><h1 className="text-2xl font-bold">{group.name}</h1><p className="text-sm text-slate-500 mt-0.5">{sharedSongs.length} shared song{sharedSongs.length!==1?"s":""}</p></div>
+        <div><h1 className="text-2xl font-bold">{group.name}</h1><p className="text-sm text-slate-500 mt-0.5">{sharedSongs.length} song{sharedSongs.length!==1?"s":""} in the Song Bank</p></div>
         <div className="flex items-center gap-1 mt-1 shrink-0">
           <span className={"px-2.5 py-1 rounded-lg text-xs font-semibold "+(myRole==="editor"?"bg-[#efe9fe] dark:bg-[#2a2440] text-[#6350ef] dark:text-[#b3a3ff]":"bg-slate-100 dark:bg-slate-800 text-slate-500")}>{ROLE_LABEL[myRole]}</span>
           <RolesInfoButton compact onClick={() => setRolesInfoOpen(true)} />
@@ -962,7 +972,7 @@ function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
       {rolesInfoOpen && <RolesInfoSheet onClose={() => setRolesInfoOpen(false)} />}
       <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />
       {sharedSongs.length===0 ? (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-16 text-center text-sm text-slate-500">Your team leader hasn't shared any songs yet.</div>
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-16 text-center text-sm text-slate-500">Nothing in the Song Bank yet.</div>
       ) : (
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
           {sharedSongs.map((song, idx) => (

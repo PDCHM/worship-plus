@@ -3722,7 +3722,7 @@ export default function Home() {
               onBack={() => navigateTo(view.kind === "editor" && view.setlistId
                 ? { kind: "folders", subview: view.setlistId, tab: "setlists", fromTeamId: view.fromTeamId }
                 // A team song opened from the Team page → back to that Team, on
-                // its Shared Songs tab (if the Team still exists for me).
+                // its Song Bank tab (if the Team still exists for me).
                 : view.kind === "editor" && view.fromTeamId && groups.some((g) => g.id === view.fromTeamId)
                   ? { kind: "groups", teamId: view.fromTeamId, teamTab: "songs" }
                   : { kind: "library", filter: "all" })}
