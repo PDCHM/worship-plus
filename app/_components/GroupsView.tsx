@@ -66,7 +66,7 @@ export type GroupsViewProps = {
   // tracks the open team). Falls back to internal state when not provided.
   selectedTeamId?: string | null;
   // Which tab the Leader view opens on (Back from a Song Bank song → "songs").
-  initialTeamTab?: "members" | "songs";
+  initialTeamTab?: "members" | "setlists" | "songs";
   onSelectTeam?: (id: string | null) => void;
 };
 
@@ -312,7 +312,7 @@ function TeamTile({ name }: { name: string }) {
 // (rename, delete, transfer ownership) render only for the Owner — the DB
 // rejects them for anyone else regardless.
 function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, folders, onUpdateGroup, onAddMember, onSetMemberRole, onRemoveMember, onTransferOwnership, onReorderMembers, onSetMemberInstrument, onShareSong, onUnshareSong, onDeleteGroup, onOpenSong, onOpenSetlist, showToast, initialTeamTab }: { group: Group; onBack: () => void } & GroupsViewProps) {
-  const [tab, setTab] = useState<"members"|"songs">(initialTeamTab ?? "members");
+  const [tab, setTab] = useState<TeamTab>(initialTeamTab ?? "members");
   const [addSongsOpen, setAddSongsOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameVal, setNameVal] = useState(group.name);
@@ -362,19 +362,14 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
         </div>
         <span className={"px-2.5 py-1 rounded-lg text-xs font-semibold mt-1 shrink-0 "+roleBadgeClass(myRole)}>{ROLE_LABEL[myRole]}</span>
       </div>
-      <div className="flex gap-1 mb-4 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-fit">
-        {(["members","songs"] as const).map(t => (
-          <button key={t} type="button" onClick={() => setTab(t)}
-            className={"h-8 px-4 rounded-lg text-sm font-medium whitespace-nowrap transition-colors "+(tab===t?"bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm":"text-slate-600 dark:text-slate-400")}>
-            {t==="members"?`Members (${members.length})`:`Song Bank (${sharedSongs.length})`}
-          </button>
-        ))}
-      </div>
+      <TeamTabs tabs={["members","setlists","songs"]} active={tab} onChange={setTab}
+        counts={{ members: members.length, setlists: teamSetlists.length, songs: sharedSongs.length }} />
       {tab==="members" && (
         <TeamMembersPanel group={group} members={members} userId={userId} viewerRole={myRole} onReorderMembers={onReorderMembers} onSetMemberInstrument={onSetMemberInstrument}
           suggestions={memberSuggestions} onAddMember={onAddMember} onSetMemberRole={onSetMemberRole}
           onRemoveMember={onRemoveMember} showToast={showToast} />
       )}
+      {tab==="setlists" && <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />}
       {tab==="songs" && (
         <div>
           {sharedSongs.length===0 ? (
@@ -417,7 +412,6 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
           </>)}
         </div>
       )}
-      <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />
       {isOwner && (
         <div className="mt-10 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-nowrap gap-2 max-[341px]:gap-1.5">
           {/* Compact outline pills: Transfer (brand purple) · Delete (soft pink). */}
@@ -986,7 +980,7 @@ export function TeamMembersSheet({ groupId, onClose, userId, groups, groupMember
   );
 }
 
-function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, folders, onOpenSong, onOpenSetlist }: { group: Group; onBack: () => void } & GroupsViewProps) {
+function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, folders, onOpenSong, onOpenSetlist, initialTeamTab }: { group: Group; onBack: () => void } & GroupsViewProps) {
   const sharedSongIds = new Set(groupSongs.filter(gs => gs.groupId === group.id).map(gs => gs.songId));
   const sharedSongs = songs.filter(s => sharedSongIds.has(s.id));
   const teamSetlists = folders.filter(f => f.type === "setlist" && f.groupId === group.id);
@@ -994,6 +988,9 @@ function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
   // viewer's actual role rather than assuming Member.
   const myRole: MemberRole = groupMembers.find(m => m.groupId === group.id && m.userId === userId)?.role ?? "member";
   const [rolesInfoOpen, setRolesInfoOpen] = useState(false);
+  // No member list in this view, so two tabs: Setlists (first, as the setlists
+  // used to sit above the songs) and Song Bank.
+  const [tab, setTab] = useState<"setlists" | "songs">(initialTeamTab === "songs" ? "songs" : "setlists");
   return (
     <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-6">
       <button type="button" onClick={onBack} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 mb-3 transition-colors">
@@ -1008,8 +1005,10 @@ function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
         </div>
       </div>
       {rolesInfoOpen && <RolesInfoSheet onClose={() => setRolesInfoOpen(false)} />}
-      <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />
-      {sharedSongs.length===0 ? (
+      <TeamTabs tabs={["setlists","songs"]} active={tab} onChange={(t) => setTab(t === "songs" ? "songs" : "setlists")}
+        counts={{ members: 0, setlists: teamSetlists.length, songs: sharedSongs.length }} />
+      {tab==="setlists" && <TeamSetlistList setlists={teamSetlists} onOpen={(id) => onOpenSetlist(id, group.id)} />}
+      {tab==="songs" && (sharedSongs.length===0 ? (
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-16 text-center text-sm text-slate-500">Nothing in the Song Bank yet.</div>
       ) : (
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -1020,16 +1019,42 @@ function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
             </div>
           ))}
         </div>
-      )}
+      ))}
     </div>
   );
 }
 
-function TeamSetlistList({ setlists, onOpen }: { setlists: Folder[]; onOpen: (id: string) => void }) {
-  if (setlists.length === 0) return null;
+type TeamTab = "members" | "setlists" | "songs";
+const TEAM_TAB_LABEL: Record<TeamTab, string> = { members: "Members", setlists: "Setlists", songs: "Song Bank" };
+
+/* Team page tab row. Phones: full width, each tab sized to its label and
+   sharing the spare room (13px labels, tight padding; 12px and 4px padding
+   under 360px) so three fit on one line down to 320px, even with 2–3 digit
+   counts. sm+: the original compact pill row. */
+function TeamTabs({ tabs, active, onChange, counts }: { tabs: TeamTab[]; active: TeamTab; onChange: (t: TeamTab) => void; counts: Record<TeamTab, number> }) {
   return (
-    <div className="mt-8">
-      <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">Setlists</h2>
+    <div role="tablist" data-team-tabs className="flex gap-1 mb-4 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl w-full sm:w-fit">
+      {tabs.map(t => (
+        <button key={t} type="button" role="tab" aria-selected={active===t} data-team-tab={t} onClick={() => onChange(t)}
+          className={"h-8 flex-auto sm:flex-none min-w-0 px-1.5 max-[359px]:px-1 sm:px-4 rounded-lg text-[13px] max-[359px]:text-xs sm:text-sm font-medium whitespace-nowrap transition-colors "+(active===t?"bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm":"text-slate-600 dark:text-slate-400")}>
+          {TEAM_TAB_LABEL[t]} ({counts[t]})
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The team's setlists (Setlists tab). Same list, order and tap-to-open as the
+// section that used to sit under the Members view.
+function TeamSetlistList({ setlists, onOpen }: { setlists: Folder[]; onOpen: (id: string) => void }) {
+  if (setlists.length === 0) return (
+    <div data-team-setlists-empty className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-12 text-center">
+      <p className="text-sm text-slate-500">No setlists yet.</p>
+      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">A setlist shows up here once it&apos;s shared with this team.</p>
+    </div>
+  );
+  return (
+    <div data-team-setlists>
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
         {setlists.map((sl, idx) => (
           <button key={sl.id} type="button" onClick={() => onOpen(sl.id)}

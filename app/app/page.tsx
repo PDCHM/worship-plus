@@ -104,7 +104,7 @@ type View =
   // (legacy / cross-navigation). It's carried through subview navigation so Back
   // returns to the originating tab.
   | { kind: "folders"; subview: "all" | string; tab?: "folders" | "setlists"; fromTeamId?: string }
-  | { kind: "groups"; teamId?: string; teamTab?: "members" | "songs" };
+  | { kind: "groups"; teamId?: string; teamTab?: "members" | "setlists" | "songs" };
 
 const SETTINGS_KEY = "wp-settings-v1";
 // Editor prefs + section styles (incl. prefs.chartFont, the single source of
@@ -3795,7 +3795,7 @@ export default function Home() {
                 // still exists for me); otherwise the overview, on the tab that
                 // matches what was open (a setlist → Setlists, a folder → Folders).
                 if (to === "all" && view.fromTeamId && groups.some((g) => g.id === view.fromTeamId)) {
-                  navigateTo({ kind: "groups", teamId: view.fromTeamId });
+                  navigateTo({ kind: "groups", teamId: view.fromTeamId, teamTab: "setlists" });
                   return;
                 }
                 const open = view.subview !== "all" ? folders.find((f) => f.id === view.subview) : undefined;
