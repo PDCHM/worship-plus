@@ -99,15 +99,23 @@ function InstrumentIcon({ id, className }: { id: string; className?: string }) {
   );
 }
 
-// Instrument label for a member: icon + name (or the Sound team role).
-function insLabel(m: GroupMember): React.ReactNode {
+// A member's instrument: its id + display text (or null when none is set).
+// Sound team role ("FOH") or a custom "Other" instrument ("Electric guitar"),
+// both stored in instrument_detail; blank falls back to the category name.
+function insParts(m: GroupMember): { id: string; text: string } | null {
   const ins = INSTRUMENTS.find(i => i.id === m.instrument);
   if (!ins) return null;
-  // Sound team role ("FOH") or a custom "Other" instrument ("Electric guitar"),
-  // both stored in instrument_detail; blank falls back to the category name.
-  // Callers render this inside a `truncate` element, so a long label ends in "…".
   const custom = (m.instrument === "sound_team" || m.instrument === "other") ? m.instrumentDetail?.trim() : "";
-  const text = custom || ins.label;
+  return { id: ins.id, text: custom || ins.label };
+}
+
+// Instrument label for a member: icon + name (or the Sound team role).
+// Callers render this inside a `truncate` element, so a long label ends in "…".
+function insLabel(m: GroupMember): React.ReactNode {
+  const parts = insParts(m);
+  if (!parts) return null;
+  const ins = { id: parts.id };
+  const text = parts.text;
   return (
     <>
       <InstrumentIcon id={ins.id} className="inline-block w-3.5 h-3.5 mr-1 -mt-0.5 align-middle" />
@@ -575,6 +583,27 @@ const PILL = "inline-flex items-center rounded-full border px-[10px] py-[5px] te
 const PILL_ACTIVE = "bg-[#efe9fe] text-[#8574f0] border-[#c3b4f3] dark:bg-[#2a2440] dark:text-[#b3a3ff] dark:border-[#4b3f80]";
 const PILL_IDLE = "bg-white text-slate-500 border-slate-200 hover:border-[#c3b4f3] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700";
 const PILL_INVITE = "bg-[#735fee] text-white border-[#735fee] hover:bg-[#6650e6] hover:border-[#6650e6]";
+/* Instrument pill — its own look, distinct from the role pills (white outline /
+   lavender selected, purple text) and the status chip (green / amber): a paler
+   lavender fill with a soft border, dark text, purple instrument icon, and a ▾
+   when it can be tapped to change. */
+const INS_PILL = "inline-flex items-center gap-1 max-w-full rounded-full border px-[9px] py-[4px] text-xs font-medium leading-none bg-[#f7f5ff] text-slate-700 border-[#e2dbfb] dark:bg-[#1d1830] dark:text-slate-200 dark:border-[#3a3358]";
+const INS_PILL_TAP = "hover:bg-[#efe9fe] hover:border-[#c3b4f3] dark:hover:bg-[#2a2440] dark:hover:border-[#4b3f80] transition-colors";
+const INS_PILL_EMPTY = "inline-flex items-center max-w-full rounded-full border border-dashed px-[9px] py-[4px] text-xs font-normal leading-none bg-transparent text-slate-500 border-slate-300 hover:text-[#6350ef] hover:border-[#c3b4f3] dark:text-slate-400 dark:border-slate-600 dark:hover:text-[#b3a3ff] dark:hover:border-[#4b3f80] transition-colors";
+
+function InstrumentPillBody({ m, tappable }: { m: GroupMember; tappable: boolean }) {
+  const parts = insParts(m);
+  if (!parts) return null;
+  return (
+    <>
+      <InstrumentIcon id={parts.id} className="w-3.5 h-3.5 shrink-0 text-[#735fee] dark:text-[#b3a3ff]" />
+      <span className="truncate min-w-0">{parts.text}</span>
+      {tappable && (
+        <svg data-instrument-chevron width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-slate-400 dark:text-slate-500 -mr-0.5"><polyline points="6 9 12 15 18 9"/></svg>
+      )}
+    </>
+  );
+}
 
 /* ── Member list: search + sort + Custom (drag) order ─────────────────────── */
 type MemberSort = "custom" | "role" | "name" | "instrument" | "status";
@@ -800,11 +829,20 @@ function TeamMembersPanel({ group, members, userId, viewerRole, suggestions, onA
                         the text column instead of spilling under controls. */}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5 min-w-0">
                       {canEditInstrument(m) ? (
-                        <button type="button" onClick={() => setInstrumentFor(m)} aria-label={`Change instrument for ${m.displayName ?? "member"}`}
-                          className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-full text-left underline decoration-dotted decoration-slate-300 dark:decoration-slate-600 underline-offset-[3px] hover:text-[#6350ef] dark:hover:text-[#b3a3ff]">
-                          {insLabel(m) ?? "+ Instrument"}
-                        </button>
-                      ) : insLabel(m) && <span className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-full">{insLabel(m)}</span>}
+                        insParts(m) ? (
+                          <button type="button" data-instrument-pill="edit" onClick={() => setInstrumentFor(m)} aria-label={`Change instrument for ${m.displayName ?? "member"}`}
+                            className={INS_PILL+" "+INS_PILL_TAP}>
+                            <InstrumentPillBody m={m} tappable />
+                          </button>
+                        ) : (
+                          <button type="button" data-instrument-pill="add" onClick={() => setInstrumentFor(m)} aria-label={`Add instrument for ${m.displayName ?? "member"}`}
+                            className={INS_PILL_EMPTY}>
+                            + Add instrument
+                          </button>
+                        )
+                      ) : insParts(m) && (
+                        <span data-instrument-pill="view" className={INS_PILL}><InstrumentPillBody m={m} tappable={false} /></span>
+                      )}
                       <span className={"shrink-0 text-[11px] font-medium leading-none px-2 py-1 rounded-full "+(m.status==="joined"?"bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400":"bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400")}>
                         {m.status==="joined"?"Joined":"Pending"}
                       </span>
