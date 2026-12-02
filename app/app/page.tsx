@@ -3232,7 +3232,8 @@ export default function Home() {
 
   // Settings "Your name": the user's OWN profiles.full_name. RLS
   // (profiles_self_update: id = auth.uid()) limits the write to the caller's
-  // row; the value arrives validated by validateDisplayName (lib/safeText).
+  // row; the value arrives validated by validateDisplayName (lib/safeText),
+  // and sync_my_display_name() re-validates it the same way server-side.
   const saveDisplayName = async (name: string): Promise<string | null> => {
     if (!user) return "You're signed out.";
     if (typeof navigator !== "undefined" && !navigator.onLine) return "You're offline — try again when you're connected.";
@@ -3240,6 +3241,18 @@ export default function Home() {
     if (error) { logErr("save display name", error); return "Couldn't save your name: " + error.message; }
     if (!data || data.length !== 1) return "Couldn't save your name. Try again.";
     setProfile((p) => (p ? { ...p, full_name: name } : p));
+    // Also copy it to this user's OWN team memberships (group_members.display_name),
+    // so Teams lists, the Owner row, team sheets and comment authors match.
+    // sync_my_display_name() touches only the caller's rows, display_name only.
+    // Best-effort: the profile is already saved, so a missing function (migration
+    // not applied yet) or any other failure just skips the sync.
+    const { error: syncErr } = await supabase.rpc("sync_my_display_name", { p_name: name });
+    if (syncErr) {
+      const missing = syncErr.code === "PGRST202" || syncErr.code === "42883";
+      if (!missing) logErr("sync display name to teams", syncErr);
+    } else {
+      setGroupMembers((prev) => prev.map((m) => (m.userId === user.id ? { ...m, displayName: name } : m)));
+    }
     return null;
   };
 

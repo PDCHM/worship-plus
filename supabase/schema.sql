@@ -2505,8 +2505,16 @@ declare
   v_transfer   boolean := coalesce(current_setting('app.team_ownership_transfer', true), '') = 'on';
   -- Only the shared display order changed (reorder by an Owner / Co-leader).
   v_sort_only  boolean := (to_jsonb(new) - 'sort_index') = (to_jsonb(old) - 'sort_index');
+  -- A user renaming THEIR OWN membership row, only display_name changing, and
+  -- only from inside sync_my_display_name() (which sets this transaction flag).
+  v_self_name  boolean := coalesce(current_setting('app.self_display_name_sync', true), '') = 'on'
+                          and old.user_id is not null and old.user_id = auth.uid()
+                          and (to_jsonb(new) - 'display_name') = (to_jsonb(old) - 'display_name');
 begin
   if public.is_end_user_request() then
+    if v_self_name then
+      return new;
+    end if;
     if v_sort_only then
       if not public.is_group_manager(old.group_id) then
         raise exception 'access denied: only the team owner or a co-leader can reorder members' using errcode = '42501';
@@ -2549,6 +2557,49 @@ drop trigger if exists group_members_guard_update on public.group_members;
 create trigger group_members_guard_update
   before update on public.group_members
   for each row execute function public.group_members_guard_update();
+
+-- sync_my_display_name: copy the caller's own name to their group_members
+-- rows (display_name only). See migrations/20261202130000_display_name_sync.sql
+-- (which also holds the one-time email-name backfill).
+create or replace function public.sync_my_display_name(p_name text)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user  uuid := auth.uid();
+  v_name  text;
+  v_count integer;
+begin
+  if v_user is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  v_name := btrim(regexp_replace(
+              regexp_replace(coalesce(p_name, ''), '[\u0001-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]', ' ', 'g'),
+              '[\s\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+', ' ', 'g'));
+  if v_name = '' then
+    raise exception 'name is required' using errcode = '22023';
+  end if;
+  if char_length(v_name) > 60 then
+    raise exception 'name must be 60 characters or fewer' using errcode = '22023';
+  end if;
+  if v_name ~ '[@\uff20\ufe6b]' then
+    raise exception 'name cannot be an email address' using errcode = '22023';
+  end if;
+
+  perform set_config('app.self_display_name_sync', 'on', true);
+  update public.group_members
+     set display_name = v_name
+   where user_id = v_user
+     and display_name is distinct from v_name;
+  get diagnostics v_count = row_count;
+  perform set_config('app.self_display_name_sync', 'off', true);
+  return v_count;
+end;
+$$;
+revoke all on function public.sync_my_display_name(text) from public;
+grant execute on function public.sync_my_display_name(text) to authenticated;
 
 
 -- Save the team's Custom order: p_member_ids lists membership ids top → bottom.
