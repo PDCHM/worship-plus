@@ -52,6 +52,14 @@ export function safeName(v: unknown, max = 60): string | null {
   return s && !EMAIL_LIKE.test(s) ? s : null;
 }
 
+/** The /join/[token] path segment → the real token. Next can hand the segment
+ *  over still percent-encoded ("+" as "%2B", "/" as "%2F"); tokens are base64
+ *  or base64url and never contain "%", so one safe decode gives the stored
+ *  token. Used by the server preview AND the client join calls. */
+export function readToken(raw: string): string {
+  try { return decodeURIComponent(raw); } catch { return raw; }
+}
+
 type PreviewRow = {
   display_name?: unknown; role?: unknown; instrument?: unknown;
   instrument_detail?: unknown; group_name?: unknown; leader_name?: unknown;

@@ -13,7 +13,7 @@ import type { Metadata } from "next";
 import { cache } from "react";
 import { createClient } from "@supabase/supabase-js";
 import JoinClient from "./JoinClient";
-import { inviteOgText, toPreview, type InvitePreview } from "./invite";
+import { inviteOgText, readToken, toPreview, type InvitePreview } from "./invite";
 
 type Props = {
   params: Promise<{ token: string }>;
@@ -26,13 +26,6 @@ function readSlot(sp: { [key: string]: string | string[] | undefined }): string 
   const v = sp.slot;
   const s = Array.isArray(v) ? v[0] : v;
   return typeof s === "string" && UUID.test(s) ? s : null;
-}
-
-// Next hands this segment to generateMetadata decoded but to the page still
-// percent-encoded ("+" arrives as "%2B"). Tokens are base64 (A-Z a-z 0-9 + / =)
-// and never contain "%", so decoding once gives both the same, real token.
-function readToken(raw: string): string {
-  try { return decodeURIComponent(raw); } catch { return raw; }
 }
 
 // Shared by generateMetadata and the page in the same request.

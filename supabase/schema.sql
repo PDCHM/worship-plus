@@ -123,14 +123,19 @@ create table if not exists public.groups (
   created_at  timestamptz not null default now()
 );
 
--- invite_token: secret slug embedded in /join/[token] links. Default uses
--- 9 random bytes encoded as base64 (12 chars). Backfill existing rows
--- before flipping NOT NULL so re-runs on populated DBs succeed.
+-- invite_token: secret slug embedded in /join/[token] links. 9 random bytes
+-- as URL-SAFE base64 (base64url, 12 chars: A-Z a-z 0-9 - _), so the token
+-- never needs escaping in a URL path. Backfill existing rows before flipping
+-- NOT NULL so re-runs on populated DBs succeed; tokens from the old plain-
+-- base64 default that contain + / = are replaced
+-- (migrations/20261202120000_url_safe_invite_tokens.sql).
 alter table public.groups
-  add column if not exists invite_token text default encode(gen_random_bytes(9), 'base64');
+  add column if not exists invite_token text default translate(encode(gen_random_bytes(9), 'base64'), '+/', '-_');
+alter table public.groups
+  alter column invite_token set default translate(encode(gen_random_bytes(9), 'base64'), '+/', '-_');
 update public.groups
-  set invite_token = encode(gen_random_bytes(9), 'base64')
-  where invite_token is null;
+  set invite_token = translate(encode(gen_random_bytes(9), 'base64'), '+/', '-_')
+  where invite_token is null or invite_token ~ '[+/=]';
 alter table public.groups alter column invite_token set not null;
 create unique index if not exists groups_invite_token_idx on public.groups(invite_token);
 

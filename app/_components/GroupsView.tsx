@@ -709,9 +709,11 @@ function TeamMembersPanel({ group, members, userId, viewerRole, suggestions, onA
   useEffect(() => { if (!canDrag && drag.current) { cancelAnimationFrame(drag.current.raf); drag.current = null; setDragId(null); setDragOrder(null); } }, [canDrag]);
   useEffect(() => () => { if (drag.current) cancelAnimationFrame(drag.current.raf); }, []);
 
+  // Token is percent-encoded so an older plain-base64 token ("+", "/") still
+  // makes a working link; URL-safe tokens come out unchanged.
   const inviteUrl = (memberId: string) => typeof window !== "undefined"
-    ? `${window.location.origin}/join/${group.inviteToken}?slot=${memberId}`
-    : `https://worshipplus.vercel.app/join/${group.inviteToken}?slot=${memberId}`;
+    ? `${window.location.origin}/join/${encodeURIComponent(group.inviteToken)}?slot=${memberId}`
+    : `https://worshipplus.vercel.app/join/${encodeURIComponent(group.inviteToken)}?slot=${memberId}`;
   const copyInvite = (memberId: string, name: string) => {
     navigator.clipboard.writeText(inviteUrl(memberId));
     showToast(`Invite link copied for ${name}`);

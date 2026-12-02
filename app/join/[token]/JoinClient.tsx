@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import OAuthButtons from "@/app/_components/OAuthButtons";
 import EmailSignIn from "@/app/_components/EmailSignIn";
-import { safeName, type InvitePreview } from "./invite";
+import { readToken, safeName, type InvitePreview } from "./invite";
 
 // Module scope, not re-created per render (a fresh component identity each
 // render remounts its subtree).
@@ -54,7 +54,8 @@ function InviteFooter({ p }: { p: InvitePreview }) {
 export default function JoinClient({ preview = null }: { preview?: InvitePreview | null }) {
   const params = useParams();
   const searchParams = useSearchParams();
-  const token = params.token as string;
+  // The real token (the segment may arrive percent-encoded, e.g. "+" as "%2B").
+  const token = readToken(params.token as string);
   const slotId = searchParams.get("slot");
   const router = useRouter();
   const supabase = createClient();
@@ -67,7 +68,7 @@ export default function JoinClient({ preview = null }: { preview?: InvitePreview
   // first thing that happens after auth rather than a detour via /app.
   const joinCallbackUrl =
     `${typeof window !== "undefined" ? window.location.origin : ""}/auth/callback` +
-    `?next=${encodeURIComponent(`/join/${token}${slotId ? `?slot=${slotId}` : ""}`)}`;
+    `?next=${encodeURIComponent(`/join/${encodeURIComponent(token)}${slotId ? `?slot=${slotId}` : ""}`)}`;
 
   useEffect(() => {
     (async () => {
