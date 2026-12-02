@@ -13,6 +13,7 @@ import { clearCache } from "@/lib/offline/cache";
 import SubscriptionSection from "@/app/_components/SubscriptionSection";
 import SupportForm from "@/app/_components/SupportForm";
 import SupportModal from "@/app/_components/SupportModal";
+import { DISPLAY_NAME_MAX, validateDisplayName } from "@/lib/safeText";
 
 type Props = {
   settings: Settings;
@@ -20,9 +21,13 @@ type Props = {
   isDark: boolean;
   plan: Plan;
   onUpgrade: () => void;
+  // "Your name" (profiles.full_name). onSaveName resolves to null on success
+  // or an error message.
+  fullName?: string | null;
+  onSaveName?: (name: string) => Promise<string | null>;
 };
 
-export default function SettingsView({ settings, onChange, plan, onUpgrade }: Props) {
+export default function SettingsView({ settings, onChange, plan, onUpgrade, fullName = null, onSaveName }: Props) {
   const update = (patch: Partial<Settings>) =>
     onChange({ ...settings, ...patch });
 
@@ -166,7 +171,7 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade }: Pr
       </button>
       {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
 
-      <AccountSection />
+      <AccountSection fullName={fullName} onSaveName={onSaveName} />
 
       <div className="pt-4">
         <button
@@ -186,7 +191,66 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade }: Pr
 // server-side routes that resolve the user from the session cookie (the client
 // never passes a user id). After a successful delete the session is already
 // dead server-side, so we sign out locally and bounce to /login.
-function AccountSection() {
+// "Your name": the signed-in user's own profiles.full_name — shown to their
+// teams (e.g. "invited by <name>" on invites). Validated by validateDisplayName
+// (unsafe characters stripped, 1–60 chars, no email addresses).
+function NameField({ fullName, onSaveName }: { fullName: string | null; onSaveName: (name: string) => Promise<string | null> }) {
+  const [value, setValue] = useState(fullName ?? "");
+  const [saved, setSaved] = useState(fullName ?? "");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Pick up the profile once it loads (or changes elsewhere) unless the user is mid-edit.
+  const [prevProp, setPrevProp] = useState(fullName);
+  if (fullName !== prevProp) {
+    setPrevProp(fullName);
+    if (value === saved) { setValue(fullName ?? ""); setSaved(fullName ?? ""); }
+  }
+  const check = validateDisplayName(value);
+  const unchanged = check.ok && check.name === saved;
+  const save = async () => {
+    if (saving) return;
+    if (!check.ok) { setMsg({ ok: false, text: check.error }); return; }
+    if (unchanged) return;
+    setSaving(true); setMsg(null);
+    const err = await onSaveName(check.name);
+    setSaving(false);
+    if (err) { setMsg({ ok: false, text: err }); return; }
+    setValue(check.name); setSaved(check.name);
+    setMsg({ ok: true, text: "Name saved" });
+  };
+  return (
+    <div className="mb-5" data-settings-name>
+      <label htmlFor="settings-your-name" className="font-medium text-sm text-slate-900 dark:text-slate-100">Your name</label>
+      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Shown to your teams, e.g. on invites you send</div>
+      <form className="flex items-center gap-3 mt-2 flex-wrap" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <input
+          id="settings-your-name"
+          type="text"
+          value={value}
+          maxLength={DISPLAY_NAME_MAX}
+          autoComplete="name"
+          placeholder="e.g. Pastor Pete"
+          onChange={(e) => { setValue(e.target.value); setMsg(null); }}
+          className="h-10 flex-1 min-w-[12rem] px-3 rounded-xl text-base sm:text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-[#735fee]/40 focus:border-[#735fee]"
+        />
+        <button
+          type="submit"
+          disabled={saving || !check.ok || unchanged}
+          className="h-10 px-4 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </form>
+      {(msg || (!check.ok && value !== saved)) && (
+        <p role="status" data-settings-name-msg className={"text-xs mt-2 " + (msg?.ok ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400")}>
+          {msg ? msg.text : !check.ok ? check.error : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AccountSection({ fullName, onSaveName }: { fullName: string | null; onSaveName?: (name: string) => Promise<string | null> }) {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
   const [email, setEmail] = useState<string | null>(null);
@@ -270,6 +334,8 @@ function AccountSection() {
           Signed in as <span className="font-medium text-slate-700 dark:text-slate-300">{email}</span>
         </p>
       )}
+
+      {onSaveName && <NameField fullName={fullName} onSaveName={onSaveName} />}
 
       <Row label="Export your data" hint="Download all your songs, setlists and comments as a JSON file">
         <button

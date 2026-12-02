@@ -3230,6 +3230,19 @@ export default function Home() {
     if (error) { logErr("reorder team members", error); showToast("Couldn't save the order: " + error.message); setGroupMembers(snapshot); }
   };
 
+  // Settings "Your name": the user's OWN profiles.full_name. RLS
+  // (profiles_self_update: id = auth.uid()) limits the write to the caller's
+  // row; the value arrives validated by validateDisplayName (lib/safeText).
+  const saveDisplayName = async (name: string): Promise<string | null> => {
+    if (!user) return "You're signed out.";
+    if (typeof navigator !== "undefined" && !navigator.onLine) return "You're offline — try again when you're connected.";
+    const { data, error } = await supabase.from("profiles").update({ full_name: name }).eq("id", user.id).select("id");
+    if (error) { logErr("save display name", error); return "Couldn't save your name: " + error.message; }
+    if (!data || data.length !== 1) return "Couldn't save your name. Try again.";
+    setProfile((p) => (p ? { ...p, full_name: name } : p));
+    return null;
+  };
+
   // Owner-only: hand the team to a joined member; the caller becomes a
   // Co-leader. Enforced by the transfer_team_ownership() DB function.
   const transferTeamOwnership = async (groupId: string, memberId: string): Promise<boolean> => {
@@ -3736,6 +3749,8 @@ export default function Home() {
               isDark={isDark}
               plan={(profile?.plan as Plan) ?? "free"}
               onUpgrade={() => setUpgradeModal({ reason: "Subscription" })}
+              fullName={profile?.full_name ?? null}
+              onSaveName={saveDisplayName}
             />
           )}
           {/* Team members sheet, opened from a setlist's team chip. It overlays

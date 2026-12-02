@@ -7,6 +7,8 @@
 // top of that, clean() strips control and bidi-override characters (so a name
 // can't visually reorder the sentence) and caps the length for previews.
 
+import { clean, safeName } from "@/lib/safeText";
+
 export type InvitePreview = {
   name: string;
   roleLabel: string | null;
@@ -31,26 +33,7 @@ const INSTRUMENTS: Record<string, { label: string; emoji: string }> = {
   other: { label: "Other", emoji: "🎵" },
 };
 
-const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
-
-export function clean(v: unknown, max = 60): string | null {
-  if (typeof v !== "string") return null;
-  const s = v.replace(UNSAFE_CHARS, " ").replace(/\s+/g, " ").trim();
-  if (!s) return null;
-  return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
-}
-
-// Anything with an "@" (incl. full-width / small "@") may be an email address —
-// e.g. a leader with no profile name is stored under their email. The invite
-// page and its public link preview must never show one, whatever the database
-// returns, so such values are dropped here (the caller then falls back).
-const EMAIL_LIKE = /[@\uff20\ufe6b]/;
-
-/** clean() + never an email-like value. */
-export function safeName(v: unknown, max = 60): string | null {
-  const s = clean(v, max);
-  return s && !EMAIL_LIKE.test(s) ? s : null;
-}
+export { clean, safeName };
 
 /** The /join/[token] path segment → the real token. Next can hand the segment
  *  over still percent-encoded ("+" as "%2B", "/" as "%2F"); tokens are base64
