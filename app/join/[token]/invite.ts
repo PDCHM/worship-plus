@@ -40,6 +40,18 @@ export function clean(v: unknown, max = 60): string | null {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s;
 }
 
+// Anything with an "@" (incl. full-width / small "@") may be an email address —
+// e.g. a leader with no profile name is stored under their email. The invite
+// page and its public link preview must never show one, whatever the database
+// returns, so such values are dropped here (the caller then falls back).
+const EMAIL_LIKE = /[@\uff20\ufe6b]/;
+
+/** clean() + never an email-like value. */
+export function safeName(v: unknown, max = 60): string | null {
+  const s = clean(v, max);
+  return s && !EMAIL_LIKE.test(s) ? s : null;
+}
+
 type PreviewRow = {
   display_name?: unknown; role?: unknown; instrument?: unknown;
   instrument_detail?: unknown; group_name?: unknown; leader_name?: unknown;
@@ -49,22 +61,22 @@ type PreviewRow = {
  *  (the page and link preview then stay generic). */
 export function toPreview(row: PreviewRow | null | undefined): InvitePreview | null {
   if (!row) return null;
-  const name = clean(row.display_name, 40);
+  const name = safeName(row.display_name, 40);
   if (!name) return null;
   const role = typeof row.role === "string" ? row.role : "";
   const insId = typeof row.instrument === "string" && INSTRUMENTS[row.instrument] ? row.instrument : null;
   const ins = insId ? INSTRUMENTS[insId] : null;
   // Sound role ("FOH") or a custom "Other" instrument lives in instrument_detail,
   // as in the Teams member list; blank falls back to the category name.
-  const custom = insId === "sound_team" || insId === "other" ? clean(row.instrument_detail, 20) : null;
+  const custom = insId === "sound_team" || insId === "other" ? safeName(row.instrument_detail, 20) : null;
   return {
     name,
     roleLabel: ROLE_LABELS[role] ?? null,
     instrumentId: insId,
     instrumentLabel: ins ? custom ?? ins.label : null,
     instrumentEmoji: ins ? ins.emoji : null,
-    teamName: clean(row.group_name, 60),
-    leaderName: clean(row.leader_name, 40),
+    teamName: safeName(row.group_name, 60),
+    leaderName: safeName(row.leader_name, 40),
   };
 }
 

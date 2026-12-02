@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import OAuthButtons from "@/app/_components/OAuthButtons";
 import EmailSignIn from "@/app/_components/EmailSignIn";
-import type { InvitePreview } from "./invite";
+import { safeName, type InvitePreview } from "./invite";
 
 // Module scope, not re-created per render (a fresh component identity each
 // render remounts its subtree).
@@ -83,8 +83,9 @@ export default function JoinClient({ preview = null }: { preview?: InvitePreview
       if (error) { setErrorMsg(error.message); setStatus("error"); return; }
       const row = Array.isArray(data) ? data[0] : data;
       if (!row || !row.group_id) { setStatus("notfound"); return; }
-      setGroupName(row.group_name ?? "");
-      if (row.slot_display_name) setSlotName(row.slot_display_name);
+      // Never show an email-like team or slot name on the invite (see safeName).
+      setGroupName(safeName(row.group_name, 200) ?? "the team");
+      setSlotName(safeName(row.slot_display_name, 200) ?? "");
       if (row.is_member) { setStatus("already"); return; }
       if (slotId && (row.slot_user_id || row.slot_status === "joined")) { setStatus("already"); return; }
       // No slot param: only allow joining the group directly if the leader
