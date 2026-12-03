@@ -15,6 +15,8 @@ import OfflineBadge from "@/app/_components/OfflineBadge";
 import Avatar from "@/app/_components/Avatar";
 import AddSongSheet from "@/app/_components/AddSongSheet";
 import PhotoImportModal from "@/app/_components/PhotoImportModal";
+import { importSongFromVision } from "@/lib/import/visionSong";
+import { reportHasItems, type PoliceReport } from "@/lib/import/chordPolice";
 import MultiSongImportModal from "@/app/_components/MultiSongImportModal";
 import { backdropDismiss } from "@/lib/backdropDismiss";
 import SbpSetlistModal, { type SbpSetlistChoice } from "@/app/_components/SbpSetlistModal";
@@ -63,10 +65,6 @@ import {
   songSignature,
   markSongOpened,
   uid,
-  KEYS,
-  type Chord,
-  type Line,
-  type Section,
   type SbpFolder,
   type SectionStyles,
   type EditorPrefs,
@@ -1666,6 +1664,13 @@ export default function Home() {
     try { localStorage.setItem("wp-backup-" + updated.id, JSON.stringify(updated)); } catch {}
   };
 
+  // Photo-import review reports per unsaved draft (song id → what the chord-
+  // policing pass removed / flagged). Cleared on save or dismiss.
+  const [importReports, setImportReports] = useState<Record<string, PoliceReport>>({});
+  const clearImportReview = (songId: string) => {
+    setImportReports((prev) => { if (!(songId in prev)) return prev; const n = { ...prev }; delete n[songId]; return n; });
+  };
+
   const saveSong = async (song: Song) => {
     if (!user) return;
     if (!guardOnline()) return;
@@ -1683,6 +1688,14 @@ export default function Home() {
     setDirtyIds(prev => { const n = new Set(prev); n.delete(song.id); return n; });
     newSongIdsRef.current.delete(song.id);
     try { localStorage.removeItem("wp-backup-" + song.id); } catch {}
+    // Saved → the photo-import review is over: drop the banner and any
+    // unchecked "needs review" marks (they were never stored in the DB).
+    if (importReports[song.id] || song.sections.some((sec) => sec.lines.some((ln) => ln.chords.some((c) => c.review)))) {
+      clearImportReview(song.id);
+      const strip = (x: Song): Song => ({ ...x, sections: x.sections.map((sec) => ({ ...sec, lines: sec.lines.map((ln) => ln.chords.some((c) => c.review) ? { ...ln, chords: ln.chords.map((c) => { if (!c.review) return c; const { review: _r, ...rest } = c; void _r; return rest; }) } : ln) })) });
+      setSongs((prev) => prev.map((x) => (x.id === song.id ? strip(x) : x)));
+      lastSavedRef.current.set(song.id, strip(song));
+    }
     showToast("Saved");
     // Build New launched from a folder's "+ Add Songs": now that the song exists
     // in the DB, link it to the target folder (once).
@@ -2123,39 +2136,8 @@ export default function Home() {
     return { b64: await fileToBase64(ready), mediaType: ready.type || "image/jpeg" };
   };
 
-  // Vision JSON → the app's Song structure. Same shape the .sbp/paste import
-  // builds (song → sections → lines → chords), with chords positioned by word.
-  const songFromVision = (data: unknown, userId?: string): Song => {
-    const d = (data ?? {}) as { title?: unknown; key?: unknown; sections?: unknown };
-    const rawSections = Array.isArray(d.sections) ? d.sections : [];
-    const sections: Section[] = [];
-    for (const s of rawSections) {
-      const sec = (s ?? {}) as { label?: unknown; lines?: unknown };
-      const label = typeof sec.label === "string" && sec.label.trim() ? sec.label.trim() : "Section";
-      const rawLines = Array.isArray(sec.lines) ? sec.lines : [];
-      const lines: Line[] = [];
-      for (const l of rawLines) {
-        const ln = (l ?? {}) as { lyrics?: unknown; chords?: unknown };
-        const lyric = typeof ln.lyrics === "string" ? ln.lyrics : "";
-        const rawChords = Array.isArray(ln.chords) ? ln.chords : [];
-        const chords: Chord[] = [];
-        for (const c of rawChords) {
-          const ch = (c ?? {}) as { chord?: unknown; wordIndex?: unknown };
-          const chord = typeof ch.chord === "string" ? ch.chord.trim() : "";
-          if (!chord) continue;
-          const wi = typeof ch.wordIndex === "number" && Number.isFinite(ch.wordIndex) ? Math.max(0, Math.floor(ch.wordIndex)) : 0;
-          chords.push({ id: uid(), chord, wordIndex: wi, offset: 0, pos: wordStartOffset(lyric, wi) });
-        }
-        chords.sort((a, b) => a.pos - b.pos);
-        lines.push({ id: uid(), lyric, chords });
-      }
-      if (lines.length) sections.push({ id: uid(), label, lines });
-    }
-    if (sections.length === 0) sections.push({ id: uid(), label: "Verse 1", lines: [{ id: uid(), lyric: "", chords: [] }] });
-    const key = typeof d.key === "string" && KEYS.includes(d.key.trim()) ? d.key.trim() : "C";
-    const title = typeof d.title === "string" && d.title.trim() ? d.title.trim() : "Imported Song";
-    return { ...makeNewSong(), title, key, sections, userId, updatedAt: Date.now() };
-  };
+  // Vision JSON → Song now lives in lib/import/visionSong.ts (same mapping),
+  // preceded by the chord-policing pass (lib/import/chordPolice.ts).
 
   // Send the image to the vision route, map the result to a Song, and open it in
   // the editor as an UNSAVED draft (the review screen) — the user corrects
@@ -2203,7 +2185,8 @@ export default function Home() {
         );
         return;
       }
-      const song = songFromVision(json, user?.id);
+      const { song, report } = importSongFromVision(json, user?.id);
+      if (reportHasItems(report)) setImportReports((prev) => ({ ...prev, [song.id]: report }));
       // Add as an unsaved draft (dirty + new) and open the editor for review.
       setSongs((prev) => [song, ...prev]);
       setDirtyIds((prev) => new Set(prev).add(song.id));
@@ -2213,7 +2196,9 @@ export default function Home() {
       if (target) pendingFolderLinkRef.current.set(song.id, target);
       setPhotoModalOpen(false); // success → close the staging sheet, open the editor
       navigateTo({ kind: "editor", songId: song.id });
-      showToast(files.length > 1 ? `Review the imported song (${files.length} pages), then Save` : "Review the imported song, then Save");
+      const toCheck = report.flagged.length;
+      const detail = [files.length > 1 ? `${files.length} pages` : "", toCheck ? `${toCheck} chord${toCheck === 1 ? "" : "s"} to check` : ""].filter(Boolean).join(", ");
+      showToast(detail ? `Review the imported song (${detail}), then Save` : "Review the imported song, then Save");
     } catch {
       showToast("Couldn't read this clearly — try a clearer photo or add manually.");
     } finally {
@@ -3728,6 +3713,8 @@ export default function Home() {
                   : { kind: "library", filter: "all" })}
               onReadOnlyChange={setEditorReadOnly}
               onMarkupModeChange={setEditorMarkup}
+              importReport={importReports[activeSong.id] ?? null}
+              onDismissImportReport={() => clearImportReview(activeSong.id)}
               initialPresenting={presentActive}
               onPresentChange={handlePresentChange}
               bubbleAuthors={bubbleAuthors}

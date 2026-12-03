@@ -68,6 +68,7 @@ import {
   type Song,
 } from "@/lib/song";
 import { keepChordVisible } from "@/lib/keepChordVisible";
+import type { PoliceReport } from "@/lib/import/chordPolice";
 import SwipeDebug, { swipeDbg } from "./SwipeDebug"; // TEMPORARY (?swipedebug=1)
 
 type ViewMode = "standard" | "split-2" | "split-3";
@@ -325,6 +326,11 @@ type Props = {
   // fresh mount so the reader stays fullscreen. Null/absent for standalone use.
   initialPresenting?: boolean;
   onPresentChange?: (presenting: boolean) => void;
+  // Photo import: what the chord-policing pass did to this unsaved draft
+  // (lib/import/chordPolice.ts). Drives the amber review banner; flagged chords
+  // carry `review` on the chord itself.
+  importReport?: PoliceReport | null;
+  onDismissImportReport?: () => void;
 };
 
 // Small chord-name input used both when adding a chord to a word and when
@@ -336,11 +342,14 @@ function ChordInput({
   fontSize,
   onCommit,
   onCancel,
+  hint,
 }: {
   defaultValue?: string;
   fontSize: string;
   onCommit: (value: string) => void;
   onCancel: () => void;
+  // Photo-import review: "Read as CHm7" under the field while a flagged chord is open.
+  hint?: string;
 }) {
   const done = useRef(false);
   // Caret at the END, nothing selected: selected text made Android show its
@@ -354,7 +363,7 @@ function ChordInput({
   // Keep the field above the on-screen keyboard while it's open (all platforms).
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => keepChordVisible(inputRef.current), []);
-  return (
+  const field = (
     <input
       ref={inputRef}
       data-kb-managed
@@ -381,6 +390,49 @@ function ChordInput({
       className="font-bold bg-[#f3f0ff] dark:bg-[#2a2440] text-[#6350ef] dark:text-[#d9d0ff] outline-none rounded px-1 py-0.5 ring-2 ring-[#735fee]"
       style={{ fontSize }}
     />
+  );
+  if (!hint) return field;
+  return (
+    <span className="relative inline-block">
+      {field}
+      <span data-chord-review-hint className="absolute left-0 top-full mt-1 z-20 whitespace-nowrap rounded-md bg-amber-50 dark:bg-amber-950 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-[11px] font-medium leading-none px-1.5 py-1 shadow-sm pointer-events-none">
+        {hint}
+      </span>
+    </span>
+  );
+}
+
+/* Photo-import review banner (unsaved draft only). Counts are live: the flagged
+   number drops as chords are checked. Silent high-confidence fixes aren't listed. */
+function ImportReviewBanner({ report, flagged, canEdit, onNext, onAcceptAll, onDismiss }: {
+  report: PoliceReport; flagged: number; canEdit: boolean;
+  onNext: () => void; onAcceptAll: () => void; onDismiss: () => void;
+}) {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const quote = (xs: string[]) => xs.slice(0, 4).map((x) => `“${x}”`).join(", ") + (xs.length > 4 ? ` +${xs.length - 4}` : "");
+  const parts: string[] = [];
+  if (report.removed.length) parts.push(`${plural(report.removed.length, "non-chord mark")} removed`);
+  if (report.unreadable.length) parts.push(`couldn’t read ${quote(report.unreadable)}`);
+  if (report.droppedLines.length) parts.push(`removed ${quote(report.droppedLines)}`);
+  if (report.keyFromHeader) parts.push(`key set to ${report.keyFromHeader} from the chart header`);
+  if (!flagged && !parts.length) return null;
+  return (
+    <div data-import-review role="status" className="mb-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-100 px-3 py-2.5 flex items-start gap-2">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      <div className="flex-1 min-w-0 text-sm leading-snug">
+        {flagged > 0 && <div data-import-review-count className="font-semibold">{plural(flagged, "chord")} {flagged === 1 ? "needs" : "need"} a quick check</div>}
+        {parts.length > 0 && <div className="text-xs text-amber-800 dark:text-amber-200 mt-0.5 break-words">{parts.join(" · ")}</div>}
+        {flagged > 0 && canEdit && (
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button type="button" onClick={onNext} className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold">Check next</button>
+            <button type="button" onClick={onAcceptAll} className="h-7 px-2.5 rounded-lg border border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-100 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-900/40">Accept all</button>
+          </div>
+        )}
+      </div>
+      <button type="button" onClick={onDismiss} aria-label="Dismiss import review" className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
   );
 }
 
@@ -1309,6 +1361,8 @@ export default function SongEditor({
   onMarkupModeChange,
   initialPresenting = false,
   onPresentChange,
+  importReport = null,
+  onDismissImportReport,
 }: Props) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   // Split Save button dropdown + the "Save as copy" title modal.
@@ -3642,12 +3696,51 @@ export default function SongEditor({
     update((s) =>
       mapLine(s, lineId, (line) => ({
         ...line,
-        chords: line.chords.map((c) =>
-          c.id !== chordId ? c : { ...c, chord: trimmed },
-        ),
+        chords: line.chords.map((c) => {
+          if (c.id !== chordId) return c;
+          // A photo-import "needs review" chord is confirmed once it's committed.
+          if (c.review) { const { review: _confirmed, ...rest } = c; void _confirmed; return { ...rest, chord: trimmed }; }
+          return { ...c, chord: trimmed };
+        }),
       })),
     );
     setEditingChord(null);
+  };
+
+  // ── Photo-import review ──────────────────────────────────────────────────
+  // Flagged chords (low-confidence autocorrects) in song order.
+  const flaggedChordIds = useMemo(
+    () => song.sections.flatMap((sec) => sec.lines.flatMap((ln) => ln.chords.filter((c) => c.review).map((c) => c.id))),
+    [song.sections],
+  );
+  // Open a flagged chord in the EXISTING chord editor. From the read view this
+  // turns edit mode on first, exactly like the ✎ toggle.
+  const openFlaggedChord = (chordId: string) => {
+    if (!canEdit) return;
+    if (!editMode && !presenting) {
+      setEditMode(true);
+      try { localStorage.setItem("wp-edit-mode-v1", "true"); } catch {}
+    }
+    setContextMenu(null);
+    setAddingChord(null);
+    setEditingChord(chordId);
+    requestAnimationFrame(() => document.querySelector(`[data-chord-id="${chordId}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  };
+  const checkNextFlagged = () => {
+    if (!flaggedChordIds.length) return;
+    const i = editingChord ? flaggedChordIds.indexOf(editingChord) : -1;
+    openFlaggedChord(flaggedChordIds[(i + 1) % flaggedChordIds.length]);
+  };
+  const acceptAllFlagged = () => {
+    update((s) => ({
+      ...s,
+      sections: s.sections.map((sec) => ({
+        ...sec,
+        lines: sec.lines.map((ln) => ln.chords.some((c) => c.review)
+          ? { ...ln, chords: ln.chords.map((c) => { if (!c.review) return c; const { review: _ok, ...rest } = c; void _ok; return rest; }) }
+          : ln),
+      })),
+    }));
   };
 
   // Full-line lyric edit. On commit, reattach every chord to the nearest still-
@@ -4570,6 +4663,10 @@ export default function SongEditor({
         ))}
       </datalist>
 
+      {importReport && !presenting && (
+        <ImportReviewBanner report={importReport} flagged={flaggedChordIds.length} canEdit={canEdit}
+          onNext={checkNextFlagged} onAcceptAll={acceptAllFlagged} onDismiss={() => onDismissImportReport?.()} />
+      )}
       <div className={"mb-2 sm:mb-5" + (presenting ? " hidden" : "")}>
         {editingTitle && !readOnly ? (
           <input
@@ -5228,6 +5325,8 @@ export default function SongEditor({
                       <span
                         key={ch.id}
                         data-chord-id={ch.id}
+                        data-chord-review={ch.review ? "" : undefined}
+                        title={ch.review ? `Read as ${ch.review.read} — tap to check` : undefined}
                         onPointerDown={
                           readOnly
                             ? undefined
@@ -5235,7 +5334,11 @@ export default function SongEditor({
                         }
                         onClick={
                           readOnly
-                            ? undefined
+                            // Read view: only a photo-import chord awaiting review
+                            // is tappable — it opens in the chord editor.
+                            ? (ch.review && canEdit && !presenting && !markupMode
+                              ? (e) => { e.stopPropagation(); openFlaggedChord(ch.id); }
+                              : undefined)
                             : (e) => {
                                 e.stopPropagation();
                                 if (chordDraggedRef.current) {
@@ -5269,6 +5372,8 @@ export default function SongEditor({
                               }
                         }
                         className={`font-bold leading-none select-none rounded transition-colors ${
+                          ch.review ? "outline outline-2 outline-dashed outline-amber-500 dark:outline-amber-400 " : ""
+                        }${
                           readOnly
                             ? "px-0.5 cursor-default"
                             : // Generous hit-target. Word lines: chord is absolutely
@@ -5293,6 +5398,9 @@ export default function SongEditor({
                                 : "cursor-grab hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 data-[pressed]:bg-[#efe9fe] data-[pressed]:shadow-md data-[pressed]:shadow-violet-500/20 data-[pressed]:ring-2 data-[pressed]:ring-[#9d8bff] dark:data-[pressed]:bg-[#2a2440]")
                         }`}
                         style={{
+                          // A review mark hugs the glyph: in edit view the span carries a big
+                          // invisible hit-target padding, so pull the outline in by it.
+                          ...(ch.review ? { outlineOffset: readOnly ? "1px" : hasWords ? "-8px" : "-6px" } : {}),
                           fontSize: chordFontSize,
                           color: chordColor,
                           touchAction: readOnly ? "auto" : "none",
@@ -5440,6 +5548,7 @@ export default function SongEditor({
                                                 defaultValue={displayChord(ch.chord)}
                                                 fontSize={chordFontSize}
                                                 onCommit={(v) => commitChord(line.id, ch.id, soundingChord(v))}
+                                                hint={ch.review ? `Read as ${ch.review.read}` : undefined}
                                                 onCancel={() => setEditingChord(null)}
                                               />
                                             ) : (
@@ -5502,6 +5611,7 @@ export default function SongEditor({
                                               defaultValue={displayChord(ch.chord)}
                                               fontSize={chordFontSize}
                                               onCommit={(v) => commitChord(line.id, ch.id, soundingChord(v))}
+                                              hint={ch.review ? `Read as ${ch.review.read}` : undefined}
                                               onCancel={() => setEditingChord(null)}
                                             />
                                           ) : (

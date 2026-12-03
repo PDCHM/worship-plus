@@ -130,7 +130,10 @@ const SECTION_KEYWORD =
 // effectiveWordIndex() until the next save persists it.
 // `offset` = character offset of the chord within its word (Stage A: stored but
 // not yet used by the editor/renderer). Missing is treated as 0 (= word start).
-export type Chord = { id: string; pos: number; chord: string; wordIndex?: number | null; offset?: number };
+// `review`: set only on a chord from a photo import that the chord-policing pass
+// autocorrected with low confidence (lib/import/chordPolice.ts). In-memory only —
+// the DB save sends named chord fields, so it is never stored.
+export type Chord = { id: string; pos: number; chord: string; wordIndex?: number | null; offset?: number; review?: { read: string; suggestion: string; reason: string } };
 export type Line = { id: string; lyric: string; chords: Chord[] };
 export type Section = { id: string; label: string; lines: Line[] };
 export type Song = {

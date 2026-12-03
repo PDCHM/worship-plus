@@ -1,0 +1,18 @@
+{"title":"Goodness Of God","key":"A","sections":[
+ {"label":"Intro","lines":[{"lyrics":"","chords":[{"chord":"A","wordIndex":0},{"chord":"A/C#","wordIndex":1},{"chord":"D","wordIndex":2},{"chord":"A","wordIndex":3}]}]},
+ {"label":"Verse 1","lines":[
+  {"lyrics":"I love You Lord","chords":[{"chord":"A","wordIndex":0},{"chord":"A/C#","wordIndex":2}]},
+  {"lyrics":"Oh Your mercy never fails me","chords":[{"chord":"D","wordIndex":1},{"chord":"A","wordIndex":4}]},
+  {"lyrics":"All my days I've been held in Your hands","chords":[{"chord":"Esus","wordIndex":3},{"chord":"E","wordIndex":6},{"chord":"F#m7","wordIndex":8}]},
+  {"lyrics":"From the moment that I wake up","chords":[{"chord":"Dmaj7","wordIndex":0},{"chord":"A/E","wordIndex":5}]},
+  {"lyrics":"Until I lay my head","chords":[{"chord":"Bsus2","wordIndex":2},{"chord":"E","wordIndex":4}]}]},
+ {"label":"Chorus","lines":[
+  {"lyrics":"All my life You have been faithful","chords":[{"chord":"D","wordIndex":0},{"chord":"A","wordIndex":4}]},
+  {"lyrics":"All my life You have been so so good","chords":[{"chord":"E","wordIndex":0},{"chord":"F#m","wordIndex":5}]},
+  {"lyrics":"With every breath that I am able","chords":[{"chord":"Cadd9","wordIndex":0},{"chord":"D/A","wordIndex":4}]},
+  {"lyrics":"I will sing of the goodness of God","chords":[{"chord":"Emaj7","wordIndex":2},{"chord":"C#m7","wordIndex":5},{"chord":"Asus","wordIndex":7}]}]},
+ {"label":"Instrumental","lines":[{"lyrics":"","chords":[{"chord":"F#m7b5","wordIndex":0},{"chord":"E","wordIndex":1},{"chord":"(A)","wordIndex":2},{"chord":"N.C.","wordIndex":3}]}]},
+ {"label":"Bridge","lines":[
+  {"lyrics":"Your goodness is running after","chords":[{"chord":"D","wordIndex":0},{"chord":"A/C#","wordIndex":3}]},
+  {"lyrics":"It's running after me","chords":[{"chord":"E","wordIndex":0},{"chord":"Bm7","wordIndex":3}]}]}
+]}
