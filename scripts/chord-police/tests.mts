@@ -77,6 +77,19 @@ for (const s of suf) for (const rt of roots) for (const bass of ['', ...roots.ma
   const c = rt + s + (s.startsWith('/') ? '' : bass); if (!isValidChord(c)) continue;
   const d = line([c]); const res = run(d); vocab++; if (res.data !== d || res.report.flagged.length || res.report.fixed.length) { vocabChanged++; if (bad.length < 10) bad.push(c); } }
 ok(vocabChanged === 0 && vocab > 1000, `chord vocabulary: ${vocab} chords the app accepts (chords-db + tonal × 17 roots × 17 basses) → 0 changes, 0 flags ${bad.join(' ')}`);
+console.log('── End-of-line chords (wordIndex past the last word) ──');
+{
+  // The editor and the save discard a chord whose wordIndex >= the word count; the mapping must keep it as a trailing chord.
+  const L = (chords: string[]) => ({ lyrics: 'la la la la', chords: chords.map((c, i) => ({ chord: c, wordIndex: i === chords.length - 1 ? 4 : i })) });
+  const reply = { title: 'T', key: 'C', sections: [{ label: 'A1', lines: [L(['C', 'G/B', 'Am', 'C/G']), L(['F', 'Dm7', 'G', 'F/G']), L(['C', 'G/B', 'Am', 'C/G']), L(['Dm7', 'G', 'C', 'A'])] },
+    { label: 'A2', lines: [L(['D', 'A/C#', 'Bm', 'D/A']), L(['G', 'Em7', 'A', 'D/A']), L(['D', 'A/C#', 'Bm', 'D/A']), L(['Em7', 'A', 'D', '(A)'])] }] };
+  const song = importSongFromVision(reply).song;
+  const kept = (sec: any) => sec.lines.map((l: any) => l.chords.filter((c: any) => (c.wordIndex ?? 0) < 4).map((c: any) => c.chord).join(' ')).join(' | ');
+  ok(kept(song.sections[0]) === 'C G/B Am C/G | F Dm7 G F/G | C G/B Am C/G | Dm7 G C A', `A1: ${kept(song.sections[0])}`);
+  ok(kept(song.sections[1]) === 'D A/C# Bm D/A | G Em7 A D/A | D A/C# Bm D/A | Em7 A D (A)', `A2: ${kept(song.sections[1])}`);
+  const tr = song.sections[0].lines[0].chords[3];
+  ok(tr.wordIndex === 3 && tr.offset === 3, `trailing chord kept on the last word, just past it (wordIndex ${tr.wordIndex}, offset ${tr.offset})`);
+}
 for (const f of process.argv.slice(2)) {
   const reply = JSON.parse(readFileSync(f, 'utf8')); const res = run(reply);
   console.log(`── ${f}: ${res.data === reply ? 'UNCHANGED (byte-identical)' : 'changed'} ──`, JSON.stringify(res.report));
