@@ -1814,6 +1814,17 @@ export default function SongEditor({
     const t = setTimeout(() => setArtistArmed(false), 2500);
     return () => clearTimeout(t);
   }, [artistArmed]);
+  // Read view → edit, straight into the title / artist field. Only for someone
+  // who can already edit (canEdit) and not while presenting (the header is
+  // hidden there). Turns edit mode on exactly like the ✎ toolbar toggle (same
+  // saved preference), then opens the same title / artist input as edit mode.
+  const canTapToEdit = canEdit && !presenting && !editMode;
+  const editHeaderField = (field: "title" | "artist") => {
+    setEditMode(true);
+    try { localStorage.setItem("wp-edit-mode-v1", "true"); } catch {}
+    if (field === "title") setEditingTitle(true);
+    else { setArtistArmed(false); setEditingArtist(true); }
+  };
   // Tempo panel + Capo wheel: one definition each, shown from the Key line
   // (edit / read view) or, while presenting (that line is hidden), from the
   // stage — under the presenter header. Same components and handlers.
@@ -4586,10 +4597,11 @@ export default function SongEditor({
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={() => !readOnly && setEditingTitle(true)}
-              disabled={readOnly}
+              onClick={() => { if (!readOnly) setEditingTitle(true); else if (canTapToEdit) editHeaderField("title"); }}
+              disabled={readOnly && !canTapToEdit}
+              data-title-tap={canTapToEdit ? "read" : undefined}
               className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-left rounded-lg px-2 -mx-2 py-0.5 sm:py-1 enabled:hover:bg-slate-50 dark:enabled:hover:bg-slate-900 transition-colors disabled:cursor-default"
-              title={readOnly ? undefined : "Click to rename song"}
+              title={!readOnly ? "Click to rename song" : canTapToEdit ? "Tap to edit the title" : undefined}
             >
               {song.title || (
                 <span className="text-slate-500 dark:text-slate-500">Untitled Song</span>
@@ -4635,9 +4647,16 @@ export default function SongEditor({
           </div>
         )}
         <div className="text-[13px] sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 sm:mt-1 px-0.5 flex items-center gap-x-2 gap-y-0.5 sm:gap-2 flex-wrap">
-          {readOnly ? (
+          {readOnly ? (canTapToEdit ? (
+            // Read view, editable song: one tap goes to edit with the artist field open.
+            <button type="button" data-artist-tap="read" onClick={() => editHeaderField("artist")}
+              title="Tap to edit the artist" aria-label={`Artist: ${song.artist || "Unknown artist"} — tap to edit`}
+              className="text-left rounded px-1.5 py-0.5 max-sm:basis-full max-sm:-ml-1.5 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors">
+              {song.artist || "Unknown artist"}
+            </button>
+          ) : (
             <span className="px-1.5 py-0.5 max-sm:basis-full max-sm:-ml-1.5">{song.artist || "Unknown artist"}</span>
-          ) : editingArtist ? (
+          )) : editingArtist ? (
             <input
               autoFocus
               value={song.artist}
