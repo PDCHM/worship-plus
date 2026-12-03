@@ -3,6 +3,8 @@
 import { FREE_MODEL } from "@/lib/flags";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Avatar from "@/app/_components/Avatar";
 import {
   DEFAULT_SETTINGS,
   type Settings,
@@ -25,22 +27,53 @@ type Props = {
   // or an error message.
   fullName?: string | null;
   onSaveName?: (name: string) => Promise<string | null>;
+  // Profile header + the items that used to live in the avatar dropdown (the
+  // avatar now opens this page): Help & icon guide and Sign out.
+  email?: string | null;
+  avatarUrl?: string | null;
+  onOpenHelp?: () => void;
+  onSignOut?: () => void;
 };
 
-export default function SettingsView({ settings, onChange, plan, onUpgrade, fullName = null, onSaveName }: Props) {
+export default function SettingsView({ settings, onChange, plan, onUpgrade, fullName = null, onSaveName, email = null, avatarUrl = null, onOpenHelp, onSignOut }: Props) {
   const update = (patch: Partial<Settings>) =>
     onChange({ ...settings, ...patch });
 
   const resetAll = () => onChange(DEFAULT_SETTINGS);
   const [supportOpen, setSupportOpen] = useState(false);
+  // Help & Support: the feedback form opens from a compact row.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // Pencil on the profile card → the EXISTING "Your name" field in Account.
+  const editName = () => {
+    const el = document.getElementById("settings-your-name") as HTMLInputElement | null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
+  };
+  const profileName = fullName?.trim() || email?.split("@")[0] || "Your profile";
 
   return (
-    <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-6 md:py-8 space-y-6">
+    <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-5 md:py-6 space-y-3.5">
       <div>
         <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Settings</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
           Personalise the way Worship+ looks and prints
         </p>
+      </div>
+
+      {/* ── Profile ── */}
+      <div data-settings-profile className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm px-4 py-3 md:px-5 flex items-center gap-3">
+        <Avatar url={avatarUrl} name={fullName} email={email} className="w-12 h-12 text-base shrink-0" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="text-base font-semibold text-slate-900 dark:text-slate-100 truncate">{profileName}</div>
+          {email && <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{email}</div>}
+        </div>
+        {onSaveName && (
+          <button type="button" onClick={editName} aria-label="Edit your name" title="Edit your name"
+            className="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center text-slate-500 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+          </button>
+        )}
       </div>
 
       {/* Hidden under the free model — see FREE_MODEL in lib/flags.ts. */}
@@ -149,10 +182,28 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
       <AccountSection fullName={fullName} onSaveName={onSaveName} />
 
       {/* ── Help & Support ── */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-        <SectionHeader title="Help &amp; Support" icon="help" className="mb-4"
-          sub={<>Found a bug, have feedback, or need a hand? Send us a note and we&rsquo;ll get back to you.</>} />
-        <SupportForm />
+      <div className={CARD}>
+        <SectionHeader title="Help &amp; Support" icon="help" className="mb-2" />
+        {onOpenHelp && (
+          <button type="button" onClick={onOpenHelp} data-settings-help-guide
+            className={LINK_ROW}>
+            <span className="flex-1 text-left">Help &amp; icon guide</span>
+            <Chevron />
+          </button>
+        )}
+        <button type="button" onClick={() => setFeedbackOpen((o) => !o)} aria-expanded={feedbackOpen} data-settings-feedback
+          className={LINK_ROW + (onOpenHelp ? " border-t border-slate-100 dark:border-slate-800" : "")}>
+          <span className="flex-1 text-left">Report a bug or send feedback</span>
+          <Chevron down={feedbackOpen} />
+        </button>
+        {feedbackOpen && (
+          <div className="pt-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+              Found a bug, have feedback, or need a hand? Send us a note and we&rsquo;ll get back to you.
+            </p>
+            <SupportForm />
+          </div>
+        )}
       </div>
 
       {/* ── Support Worship+ (optional Ko-fi tip jar; unlocks nothing) ── */}
@@ -167,7 +218,16 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
       </button>
       {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
 
-      <div className="pt-4">
+      {/* ── Sign out (moved here from the old avatar dropdown) ── */}
+      {onSignOut && (
+        <button type="button" onClick={onSignOut} data-settings-signout
+          className="w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm px-4 py-3 md:px-5 flex items-center gap-3 text-sm font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+          Sign out
+        </button>
+      )}
+
+      <div className="pt-2 flex flex-col items-center gap-3">
         <button
           type="button"
           onClick={resetAll}
@@ -175,6 +235,12 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
         >
           Reset all settings to defaults
         </button>
+        {/* Legal — moved from the old avatar dropdown's footer. */}
+        <div data-settings-legal className="text-xs text-slate-500 dark:text-slate-500">
+          <Link href="/terms" className="hover:text-[#6a4cf0] dark:hover:text-violet-300 transition-colors">Terms</Link>
+          <span className="mx-2" aria-hidden="true">·</span>
+          <Link href="/privacy" className="hover:text-[#6a4cf0] dark:hover:text-violet-300 transition-colors">Privacy</Link>
+        </div>
       </div>
     </div>
   );
@@ -213,7 +279,7 @@ function NameField({ fullName, onSaveName }: { fullName: string | null; onSaveNa
     setMsg({ ok: true, text: "Name saved" });
   };
   return (
-    <div className="mb-5" data-settings-name>
+    <div className="mb-4" data-settings-name>
       <label htmlFor="settings-your-name" className="font-medium text-sm text-slate-900 dark:text-slate-100">Your name</label>
       <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Shown to your teams, e.g. on invites you send</div>
       <form className="flex items-center gap-3 mt-2 flex-wrap" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -318,11 +384,11 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
   };
 
   return (
-    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-      <SectionHeader title="Account" icon="account" className="mb-4" />
+    <div className={CARD}>
+      <SectionHeader title="Account" icon="account" className="mb-3" />
 
       {email && (
-        <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2 mb-4">
+        <p className="text-xs text-slate-500 dark:text-slate-400 -mt-1 mb-3">
           Signed in as <span className="font-medium text-slate-700 dark:text-slate-300">{email}</span>
         </p>
       )}
@@ -344,7 +410,7 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
       )}
 
       {/* ── Danger zone ── */}
-      <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
+      <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
         <h3 className="text-sm font-semibold text-rose-700 dark:text-rose-400">Delete account</h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
           Permanently deletes your account and all your songs, setlists, folders and comments.
@@ -417,15 +483,26 @@ function SectionHeader({ title, icon, sub, action, className = "" }: {
   );
 }
 
+// Compact card used by every settings section.
+const CARD = "rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm px-4 py-3.5 md:px-5 md:py-4";
+// A tappable row inside a card (Help & icon guide, Report a bug…).
+const LINK_ROW = "w-full min-h-[44px] flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-slate-100 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] transition-colors";
+function Chevron({ down = false }: { down?: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      className={"shrink-0 text-slate-400 dark:text-slate-500 transition-transform " + (down ? "rotate-90" : "")}><polyline points="9 18 15 12 9 6" /></svg>
+  );
+}
+
 function Section({
   title, icon, action, children,
 }: {
   title: string; icon: SectionIcon; action?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-      <SectionHeader title={title} icon={icon} action={action} className="mb-4" />
-      <div className="space-y-4">{children}</div>
+    <div className={CARD}>
+      <SectionHeader title={title} icon={icon} action={action} className="mb-3" />
+      <div className="space-y-3">{children}</div>
     </div>
   );
 }

@@ -26,8 +26,6 @@ import SongSearchSheet, { type SongSearchResult } from "@/app/_components/SongSe
 import UpgradeModal from "@/app/_components/UpgradeModal";
 import SupportModal from "@/app/_components/SupportModal";
 import { InstallHeaderButton } from "@/app/_components/InstallApp";
-import { createPortal } from "react-dom";
-import Link from "next/link";
 import { isPaidPlan, PLANS, type Plan } from "@/lib/plans";
 import { FREE_MODEL } from "@/lib/flags";
 import { usePlan } from "@/lib/usePlan";
@@ -3599,9 +3597,7 @@ export default function Home() {
       <TopNav
         onHome={() => navigateTo({ kind: "library", filter: "all" })}
         profile={profile}
-        onSignOut={handleSignOut}
         onOpenSettings={() => navigateTo({ kind: "settings" })}
-        onOpenHelp={() => setHelpOpen(true)}
         sidebarOpen={sidebarOpen}
         navCollapsed={navCollapsed}
         onToggleSidebar={toggleSidebar}
@@ -3751,6 +3747,10 @@ export default function Home() {
               onUpgrade={() => setUpgradeModal({ reason: "Subscription" })}
               fullName={profile?.full_name ?? null}
               onSaveName={saveDisplayName}
+              email={profile?.email ?? null}
+              avatarUrl={profile?.avatar_url ?? null}
+              onOpenHelp={() => setHelpOpen(true)}
+              onSignOut={handleSignOut}
             />
           )}
           {/* Team members sheet, opened from a setlist's team chip. It overlays
@@ -4092,42 +4092,16 @@ function BootFailScreen({ message }: { message: string | null }) {
 }
 
 function TopNav({
-  onHome, profile, onSignOut, onOpenSettings, onOpenHelp, sidebarOpen, onToggleSidebar, navCollapsed, view,
+  onHome, profile, onOpenSettings, sidebarOpen, onToggleSidebar, navCollapsed, view,
 }: {
   onHome: () => void;
-  profile: Profile | null; onSignOut: () => void; onOpenSettings: () => void; onOpenHelp: () => void;
+  profile: Profile | null; onOpenSettings: () => void;
   sidebarOpen: boolean; onToggleSidebar: () => void;
   navCollapsed: boolean;
   view: View;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
-  // Dismiss on Escape + any press (mouse/touch/pen) outside the panel & trigger.
-  // pointerdown is used instead of click because iOS Safari does not dispatch
-  // click events on non-interactive elements (e.g. the backdrop div).
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
-    const onPointerDown = (e: PointerEvent) => {
-      const t = e.target as Node | null;
-      if (panelRef.current?.contains(t) || triggerRef.current?.contains(t)) return;
-      setMenuOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [menuOpen]);
-
-  // Close on route/view change.
-  useEffect(() => { setMenuOpen(false); }, [view]);
-
-  const displayName = profile?.full_name || profile?.email?.split("@")[0] || "Account";
 
   return (
     <header data-app-header className="border-b border-slate-200 dark:border-slate-800 backdrop-blur-md bg-white/80 dark:bg-slate-950/80 sticky top-0 z-30 print:hidden pt-[env(safe-area-inset-top,0px)]">
@@ -4161,62 +4135,16 @@ function TopNav({
               <path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1" />
             </svg>
           </button>
-          <button type="button" ref={triggerRef} onClick={() => setMenuOpen((o) => !o)}
-            aria-haspopup="menu" aria-expanded={menuOpen} aria-label="User menu"
+          {/* Avatar → the Settings page, which now holds everything the old
+              dropdown did (Help & icon guide, Sign out, Terms · Privacy). */}
+          <button type="button" onClick={onOpenSettings}
+            aria-current={view.kind === "settings" ? "page" : undefined} aria-label="Account and settings"
             className="w-9 h-9 rounded-full shadow-sm hover:ring-2 hover:ring-[#c9bdfb] dark:hover:ring-[#5a46dc] transition-all">
             <Avatar url={profile?.avatar_url} name={profile?.full_name} email={profile?.email} className="w-full h-full text-sm" />
           </button>
         </div>
       </div>
 
-      {/* Portal to <body>: the header's backdrop-blur makes it the containing
-          block for position:fixed children, which squeezed this full-screen
-          sheet into the 56px header strip (only its bottom edge was visible). */}
-      {menuOpen && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-start sm:justify-end print:hidden">
-          <div ref={panelRef} className="w-full sm:max-w-xs sm:mr-4 sm:mt-16 bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100 dark:border-slate-800">
-              <Avatar url={profile?.avatar_url} name={profile?.full_name} email={profile?.email} className="w-10 h-10 text-sm shrink-0" />
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{displayName}</div>
-                {profile?.email && <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{profile.email}</div>}
-              </div>
-            </div>
-            <div className="p-2">
-              <button type="button" onClick={() => { setMenuOpen(false); onOpenHelp(); }}
-                className="w-full min-h-[48px] px-3 rounded-lg flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                Help &amp; icon guide
-              </button>
-              <button type="button" onClick={() => { setMenuOpen(false); onOpenSettings(); }}
-                className="w-full min-h-[48px] px-3 rounded-lg flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                Settings
-              </button>
-              {!FREE_MODEL && (
-              <button type="button" onClick={() => { setMenuOpen(false); onOpenSettings(); }}
-                className="w-full min-h-[48px] px-3 rounded-lg flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-                <span className="flex-1 text-left">Subscription</span>
-                <span className="text-xs font-medium text-[#735fee] dark:text-[#b3a3ff]">{PLANS[(profile?.plan as Plan) ?? "free"].name}</span>
-              </button>
-              )}
-              <button type="button" onClick={() => { setMenuOpen(false); onSignOut(); }}
-                className="w-full min-h-[48px] px-3 rounded-lg flex items-center gap-3 text-sm text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                Sign out
-              </button>
-            </div>
-            {/* Legal — small and quiet at the foot of the menu. Support lives in
-                the top bar (coffee icon beside the avatar). */}
-            <div className="px-5 pb-4 pt-1 text-center text-xs text-slate-500 dark:text-slate-500">
-              <Link href="/terms" onClick={() => setMenuOpen(false)} className="hover:text-[#6a4cf0] dark:hover:text-violet-300 transition-colors">Terms</Link>
-              <span className="mx-2" aria-hidden="true">·</span>
-              <Link href="/privacy" onClick={() => setMenuOpen(false)} className="hover:text-[#6a4cf0] dark:hover:text-violet-300 transition-colors">Privacy</Link>
-            </div>
-          </div>
-        </div>
-      , document.body)}
       {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
     </header>
   );
