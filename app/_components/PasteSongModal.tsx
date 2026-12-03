@@ -86,7 +86,7 @@ export default function PasteSongModal({ open, onClose, aiIntent = false, onImpo
             <h2 className="text-lg font-bold tracking-tight">{aiIntent ? "AI Chords" : "Paste Song"}</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {aiIntent
-                ? "Paste your lyrics — Claude will generate the chords next"
+                ? "Paste your lyrics — Worship+ will generate the chords next"
                 : step === "review"
                   ? "Review — this is how it will import"
                   : "Auto-detects chords-above, ChordPro, web copies and inline chords"}

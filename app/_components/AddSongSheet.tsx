@@ -109,7 +109,7 @@ export default function AddSongSheet({ onBuildNew, onPasteChart, onAiChords, onI
               label="Build New" desc="Type a song into a blank editor" />
             <SheetBtn onClick={() => { onImportPhoto(); onClose(); }}
               icon={ICON_CAMERA}
-              label="Import from photo" desc="Snap or upload a chord chart — Claude reads it" />
+              label="Import from photo" desc="Snap or upload a chord chart — Worship+ reads it" />
             <SheetBtn onClick={() => setImportSubOpen(true)}
               icon={ICON_FILE}
               label="Import Song" desc="Supports SongBook Pro files (.sbp, .sbpbackup)" chevron />
@@ -118,7 +118,7 @@ export default function AddSongSheet({ onBuildNew, onPasteChart, onAiChords, onI
             {FEATURE_AI_CHORDS && (
               <SheetBtn onClick={() => { onAiChords(); onClose(); }}
                 icon={ICON_SPARKLE}
-                label="AI Chords" desc="Paste lyrics — Claude generates the chords" />
+                label="AI Chords" desc="Paste lyrics — Worship+ generates the chords" />
             )}
             {/* Hidden for V1 — see FEATURE_ONLINE_SEARCH. The whole path below
                 this button (SongSearchSheet + its API) is still wired; flipping

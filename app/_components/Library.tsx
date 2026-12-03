@@ -902,7 +902,7 @@ function LibraryWelcome({
         Add your first song
       </h2>
       <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-        The fastest way to start: snap a photo of a chord chart and let Claude read it in.
+        The fastest way to start: snap a photo of a chord chart and let Worship+ read it in.
       </p>
 
       <div className="mt-8 space-y-3 text-left">
@@ -919,7 +919,7 @@ function LibraryWelcome({
           </span>
           <span className="min-w-0">
             <span className="block font-semibold text-sm">Import from photo</span>
-            <span className="block text-xs text-white/90">Snap a photo of your chords — Claude reads it in.</span>
+            <span className="block text-xs text-white/90">Snap a photo of your chords — Worship+ reads it in.</span>
           </span>
         </button>
 

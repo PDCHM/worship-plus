@@ -205,7 +205,7 @@ const GROUPS: Group[] = [
   {
     title: "Song library",
     rows: [
-      { icon: ICON.camera, text: "Import from a photo of a chord chart — Claude reads it in." },
+      { icon: ICON.camera, text: "Import from a photo of a chord chart — Worship+ reads it in." },
       { icon: ICON.file, text: "Import from a file, including SongBook Pro .sbp backups." },
       { icon: ICON.star, text: "Favourite a song, so it shows under Favourites." },
       { icon: ICON.sort, text: "Sort the list A–Z, by artist, by key or by recently used. In list view, the Song / Artist / Key headers sort too." },

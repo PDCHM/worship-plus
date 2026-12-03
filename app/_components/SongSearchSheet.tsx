@@ -109,7 +109,7 @@ export default function SongSearchSheet({ findInLibrary, onOpenExisting, onCreat
 
         <div className="p-4 space-y-3 overflow-y-auto">
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
-            Type a line of lyrics (or a title) and Claude will identify the song.
+            Type a line of lyrics (or a title) and Worship+ will identify the song.
           </p>
           <div className="flex gap-2">
             <input
