@@ -220,6 +220,24 @@ function TeamListView({ memberships, onSelect, onCreateGroup, showToast }: {
   const [creating, setCreating] = useState(false);
   // Grid/list remembered per device (survives navigation + app restart).
   const [viewMode, setViewMode] = usePersistedState<ViewMode>("wp-view-teams-mode", "list", oneOf("grid", "list"));
+  // Search + sort — view-only, client-side, same controls as Setlists / team
+  // members. "Default" keeps the order the teams load in (today's order); a
+  // picked sort is remembered per device like the other list sorts.
+  const [teamQuery, setTeamQuery] = useState("");
+  const [teamSort, setTeamSort] = usePersistedState<TeamSort>(
+    "wp-view-teams-sort", "default", oneOf<TeamSort>("default", "name", "newest", "members", "role"));
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sortOpen) return;
+    const onDown = (e: PointerEvent) => { if (sortRef.current && !sortRef.current.contains(e.target as Node)) setSortOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSortOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [sortOpen]);
+  const tq = teamQuery.trim().toLowerCase();
+  const shown = sortTeams(tq ? memberships.filter(x => x.group.name.toLowerCase().includes(tq)) : memberships, teamSort);
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const handleCreate = async () => {
@@ -253,9 +271,37 @@ function TeamListView({ memberships, onSelect, onCreateGroup, showToast }: {
           </div>
         </div>
       )}
-      {viewMode === "grid" ? (
+      {memberships.length > 0 && (
+        <div className="mb-5 flex items-center gap-2" data-teams-toolbar>
+          <SearchField value={teamQuery} onChange={setTeamQuery} placeholder="Search teams…" label="Search teams" />
+          {/* Sort — same button + popover as the Setlists screen. */}
+          <div ref={sortRef} className="relative shrink-0">
+            <button type="button" onClick={() => setSortOpen((o) => !o)}
+              aria-haspopup="menu" aria-expanded={sortOpen} aria-label={`Sort teams — ${TEAM_SORT_LABEL[teamSort]}`}
+              className="h-10 px-3 rounded-lg text-sm font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 5h9M11 9h6M11 13h3"/><path d="M4 17l3 3 3-3M7 4v16"/></svg>
+              <span className="hidden sm:inline">Sort</span>
+            </button>
+            {sortOpen && (
+              <div role="menu" className="fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-50 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl shadow-slate-900/20 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-1 sm:w-56 sm:rounded-lg sm:shadow-xl sm:z-40">
+                {(Object.keys(TEAM_SORT_LABEL) as TeamSort[]).map((k) => (
+                  <button key={k} type="button" role="menuitemradio" aria-checked={teamSort === k}
+                    onClick={() => { setTeamSort(k); setSortOpen(false); }}
+                    className="w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200">
+                    {TEAM_SORT_LABEL[k]}
+                    {teamSort === k && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-[#6350ef] dark:text-[#b3a3ff]" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {shown.length === 0 && tq ? (
+        <p data-teams-nomatch className="text-center py-10 text-sm text-slate-500 dark:text-slate-400">No teams match &ldquo;{teamQuery.trim()}&rdquo;</p>
+      ) : viewMode === "grid" ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          {memberships.map(({ group, role, memberCount }) => {
+          {shown.map(({ group, role, memberCount }) => {
             return (
               <button key={group.id} type="button" onClick={() => onSelect(group.id)}
                 className="flex flex-col items-start gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#c9bdfb] transition-colors text-left min-w-0">
@@ -275,7 +321,7 @@ function TeamListView({ memberships, onSelect, onCreateGroup, showToast }: {
         </div>
       ) : (
       <div className="space-y-2">
-        {memberships.map(({ group, role, memberCount }) => {
+        {shown.map(({ group, role, memberCount }) => {
           return (
             <button key={group.id} type="button" onClick={() => onSelect(group.id)}
               className="w-full flex items-center gap-3 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#c9bdfb] transition-colors text-left">
@@ -295,6 +341,29 @@ function TeamListView({ memberships, onSelect, onCreateGroup, showToast }: {
       )}
     </div>
   );
+}
+
+/* Your Teams sort. "default" = the order teams load in (unchanged from before
+   sorting existed). Teams carry no activity timestamp, so the date option is
+   "Newest first" (team creation date). Ties keep the default order. */
+type TeamSort = "default" | "name" | "newest" | "members" | "role";
+const TEAM_SORT_LABEL: Record<TeamSort, string> = {
+  default: "Default order",
+  name: "Name (A–Z)",
+  newest: "Newest first",
+  members: "Most members",
+  role: "Role",
+};
+// Role order reuses ROLE_RANK (Owner → Co-leader → Editor → Member), as the member list does.
+function sortTeams(list: Membership[], sort: TeamSort): Membership[] {
+  if (sort === "default") return list;
+  const cmp: Record<Exclude<TeamSort, "default">, (a: Membership, b: Membership) => number> = {
+    name: (a, b) => a.group.name.localeCompare(b.group.name, undefined, { sensitivity: "base", numeric: true }),
+    newest: (a, b) => b.group.createdAt - a.group.createdAt,
+    members: (a, b) => b.memberCount - a.memberCount,
+    role: (a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role],
+  };
+  return [...list].sort(cmp[sort]); // Array.prototype.sort is stable → ties keep default order
 }
 
 /** Team initial tile (people icon when the name starts with a digit). */
