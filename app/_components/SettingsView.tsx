@@ -378,10 +378,12 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
 
 /* ── Section header: category icon badge + title ─────────────────────────── */
 type SectionIcon = "appearance" | "music" | "print" | "account" | "help";
-const SECTION_ICON: Record<SectionIcon, { color: string; paths: React.ReactNode }> = {
+// `lightIcon`: optional deeper icon colour for LIGHT mode only (the tint and the
+// dark-mode icon still use `color`). Print's amber needs it to reach ~3:1.
+const SECTION_ICON: Record<SectionIcon, { color: string; lightIcon?: string; paths: React.ReactNode }> = {
   appearance: { color: "#7C5CFC", paths: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /> },
   music: { color: "#EC4899", paths: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></> },
-  print: { color: "#F59E0B", paths: <><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></> },
+  print: { color: "#F59E0B", lightIcon: "#D97706", paths: <><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></> },
   account: { color: "#64748B", paths: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></> },
   help: { color: "#3B82F6", paths: <><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></> },
 };
@@ -390,11 +392,11 @@ const SECTION_ICON: Record<SectionIcon, { color: string; paths: React.ReactNode 
    (12% light / 22% dark) and the dark-mode icon is lifted toward white, so one
    colour per section works on both themes — no light-only pastel. */
 function SectionBadge({ icon }: { icon: SectionIcon }) {
-  const { color, paths } = SECTION_ICON[icon];
+  const { color, lightIcon, paths } = SECTION_ICON[icon];
   return (
     <span aria-hidden="true" data-section-badge={icon}
-      style={{ "--badge": color } as React.CSSProperties}
-      className="w-[42px] h-[42px] rounded-[13px] shrink-0 flex items-center justify-center bg-[color-mix(in_srgb,var(--badge)_12%,transparent)] dark:bg-[color-mix(in_srgb,var(--badge)_22%,transparent)] text-[var(--badge)] dark:text-[color-mix(in_srgb,var(--badge)_70%,white)]">
+      style={{ "--badge": color, "--badge-fg": lightIcon ?? color } as React.CSSProperties}
+      className="w-[42px] h-[42px] rounded-[13px] shrink-0 flex items-center justify-center bg-[color-mix(in_srgb,var(--badge)_12%,transparent)] dark:bg-[color-mix(in_srgb,var(--badge)_22%,transparent)] text-[var(--badge-fg)] dark:text-[color-mix(in_srgb,var(--badge)_70%,white)]">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{paths}</svg>
     </span>
   );
