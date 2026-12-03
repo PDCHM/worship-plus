@@ -50,8 +50,8 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
       {/* Lyric font size, chart font, and show-chords live in the Quick Actions
           panel instead — there the change previews live on the chart, which can't
           happen from this page. */}
-      <Section title="Appearance">
-        <Row label="Dark mode">
+      <Section title="Appearance" icon="appearance">
+        <Row label="Dark mode" toggle>
           <button
             type="button"
             onClick={() => update({ darkMode: !settings.darkMode })}
@@ -69,9 +69,9 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
         </Row>
       </Section>
 
-      {/* ── Music ── */}
-      <Section title="Music">
-        <Row label="Capo on by default" hint="Show capo selector on new songs">
+      {/* ── Music & Playback ── (one card; each toggle keeps its own setting) */}
+      <Section title="Music &amp; Playback" icon="music">
+        <Row label="Capo on by default" hint="Show capo selector on new songs" toggle>
           <button
             type="button"
             onClick={() => update({ capoByDefault: !settings.capoByDefault })}
@@ -86,11 +86,8 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
             }`} />
           </button>
         </Row>
-      </Section>
-
-      {/* ── Playback ── */}
-      <Section title="Playback">
-        <Row label="Show metronome pill" hint="The floating tempo control on songs with a saved BPM. Turn off to hide it everywhere.">
+        <div className="h-px bg-slate-100 dark:bg-slate-800" aria-hidden="true" />
+        <Row label="Show metronome pill" hint="The floating tempo control on songs with a saved BPM. Turn off to hide it everywhere." toggle>
           <button
             type="button"
             onClick={() => update({ showMetronomePill: !settings.showMetronomePill })}
@@ -109,7 +106,7 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
       </Section>
 
       {/* ── Print ── */}
-      <Section title="Print">
+      <Section title="Print" icon="print">
         <Row label="Page size">
           <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 seg-group">
             {(["A4", "Letter"] as const).map((p) => (
@@ -148,14 +145,13 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
         </Row>
       </Section>
 
+      {/* ── Account ── */}
+      <AccountSection fullName={fullName} onSaveName={onSaveName} />
+
       {/* ── Help & Support ── */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-        <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">
-          Help &amp; Support
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-          Found a bug, have feedback, or need a hand? Send us a note and we&rsquo;ll get back to you.
-        </p>
+        <SectionHeader title="Help &amp; Support" icon="help" className="mb-4"
+          sub={<>Found a bug, have feedback, or need a hand? Send us a note and we&rsquo;ll get back to you.</>} />
         <SupportForm />
       </div>
 
@@ -170,8 +166,6 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
         <svg className="shrink-0 text-[#a99be0] dark:text-violet-400/70" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
       {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
-
-      <AccountSection fullName={fullName} onSaveName={onSaveName} />
 
       <div className="pt-4">
         <button
@@ -325,9 +319,7 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
 
   return (
     <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-      <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-4">
-        Account
-      </h2>
+      <SectionHeader title="Account" icon="account" className="mb-4" />
 
       {email && (
         <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2 mb-4">
@@ -384,36 +376,73 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
   );
 }
 
+/* ── Section header: category icon badge + title ─────────────────────────── */
+type SectionIcon = "appearance" | "music" | "print" | "account" | "help";
+const SECTION_ICON: Record<SectionIcon, { color: string; paths: React.ReactNode }> = {
+  appearance: { color: "#7C5CFC", paths: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /> },
+  music: { color: "#EC4899", paths: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></> },
+  print: { color: "#F59E0B", paths: <><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></> },
+  account: { color: "#64748B", paths: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></> },
+  help: { color: "#3B82F6", paths: <><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></> },
+};
+
+/* Theme-safe badge: the background is a translucent tint OF the icon colour
+   (12% light / 22% dark) and the dark-mode icon is lifted toward white, so one
+   colour per section works on both themes — no light-only pastel. */
+function SectionBadge({ icon }: { icon: SectionIcon }) {
+  const { color, paths } = SECTION_ICON[icon];
+  return (
+    <span aria-hidden="true" data-section-badge={icon}
+      style={{ "--badge": color } as React.CSSProperties}
+      className="w-[42px] h-[42px] rounded-[13px] shrink-0 flex items-center justify-center bg-[color-mix(in_srgb,var(--badge)_12%,transparent)] dark:bg-[color-mix(in_srgb,var(--badge)_22%,transparent)] text-[var(--badge)] dark:text-[color-mix(in_srgb,var(--badge)_70%,white)]">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{paths}</svg>
+    </span>
+  );
+}
+
+function SectionHeader({ title, icon, sub, action, className = "" }: {
+  title: string; icon: SectionIcon; sub?: React.ReactNode; action?: React.ReactNode; className?: string;
+}) {
+  return (
+    <div className={"flex items-center gap-3 " + className}>
+      <SectionBadge icon={icon} />
+      <div className="min-w-0 flex-1">
+        <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">{title}</h2>
+        {sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{sub}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
 function Section({
-  title, action, children,
+  title, icon, action, children,
 }: {
-  title: string; action?: React.ReactNode; children: React.ReactNode;
+  title: string; icon: SectionIcon; action?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm p-5 md:p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-          {title}
-        </h2>
-        {action}
-      </div>
+      <SectionHeader title={title} icon={icon} action={action} className="mb-4" />
       <div className="space-y-4">{children}</div>
     </div>
   );
 }
 
+/* Label (+ hint) on the left, control on the right. Toggle rows never wrap
+   (the switch stays right, the text wraps); other rows (Print's segmented
+   controls) still wrap on narrow screens, with the control kept right-aligned. */
 function Row({
-  label, hint, children,
+  label, hint, toggle = false, children,
 }: {
-  label: string; hint?: string; children: React.ReactNode;
+  label: string; hint?: string; toggle?: boolean; children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 flex-wrap">
-      <div>
+    <div data-settings-row className={"flex items-center justify-between gap-4 " + (toggle ? "" : "flex-wrap")}>
+      <div className="min-w-0 flex-1">
         <div className="font-medium text-sm text-slate-900 dark:text-slate-100">{label}</div>
         {hint && <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{hint}</div>}
       </div>
-      <div>{children}</div>
+      <div className={"shrink-0 " + (toggle ? "" : "ml-auto")}>{children}</div>
     </div>
   );
 }
