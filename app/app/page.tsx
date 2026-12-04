@@ -93,7 +93,9 @@ type View =
   | { kind: "library"; filter: "all" | "favorites" | "recent" }
   // fromTeamId: the setlist was opened from that Team's page, so Back from the
   // setlist (and from a song opened inside it) returns to the Team.
-  | { kind: "editor"; songId: string; setlistId?: string; fromTeamId?: string }
+  // returnTo: the song was added via a folder/setlist's "+ Add Songs" — Back (and
+  // the unsaved-changes prompt, which follows Back) returns to that folder/setlist.
+  | { kind: "editor"; songId: string; setlistId?: string; fromTeamId?: string; returnTo?: { kind: "folders"; subview: string; tab?: "folders" | "setlists"; fromTeamId?: string } }
   | { kind: "settings" }
   // `tab` splits the overview (subview === "all") between the Folders bottom-nav
   // tab (type='folder') and the Setlists tab (type='setlist'); undefined shows both
@@ -2074,6 +2076,18 @@ export default function Home() {
     showToast(`Added to "${f?.name ?? "folder"}"`);
   };
 
+  // Where an Add-Song flow launched from a folder/setlist's "+ Add Songs" returns
+  // to: that folder/setlist (keeping the current folder view's tab + team origin
+  // when we're on it). Empty when there's no target — those flows land on All
+  // Songs as before. Navigation only; linking is linkSongsToTarget's job.
+  const folderOrigin = (folderId: string | null | undefined): { returnTo?: { kind: "folders"; subview: string; tab?: "folders" | "setlists"; fromTeamId?: string } } => {
+    if (!folderId) return {};
+    const f = folders.find((x) => x.id === folderId);
+    if (!f) return {};
+    const here = view.kind === "folders" && view.subview === folderId ? view : null;
+    return { returnTo: { kind: "folders", subview: folderId, tab: here?.tab ?? (f.type === "setlist" ? "setlists" : "folders"), ...(here?.fromTeamId ? { fromTeamId: here.fromTeamId } : {}) } };
+  };
+
   const newSong = () => {
     if (!guardOnline()) return;
     // Songs are ungated on every plan — no count limit.
@@ -2087,11 +2101,12 @@ export default function Home() {
     hydratedIdsRef.current.add(song.id);
     // Folder flow: a blank song isn't in the DB yet, so defer the folder link
     // until its first successful save (handled in saveSong).
+    const origin = folderOrigin(addTargetFolderId);
     if (addTargetFolderId) {
       pendingFolderLinkRef.current.set(song.id, addTargetFolderId);
       setAddTargetFolderId(null);
     }
-    navigateTo({ kind: "editor", songId: song.id });
+    navigateTo({ kind: "editor", songId: song.id, ...origin });
   };
 
   // Team creation requires Team+ — lower plans get the upgrade prompt instead.
@@ -2193,7 +2208,7 @@ export default function Home() {
       hydratedIdsRef.current.add(song.id);
       if (target) pendingFolderLinkRef.current.set(song.id, target);
       setPhotoModalOpen(false); // success → close the staging sheet, open the editor
-      navigateTo({ kind: "editor", songId: song.id });
+      navigateTo({ kind: "editor", songId: song.id, ...folderOrigin(target) });
       const toCheck = report.flagged.length;
       const detail = [files.length > 1 ? `${files.length} pages` : "", toCheck ? `${toCheck} chord${toCheck === 1 ? "" : "s"} to check` : ""].filter(Boolean).join(", ");
       showToast(detail ? `Review the imported song (${detail}), then Save` : "Review the imported song, then Save");
@@ -2440,7 +2455,7 @@ export default function Home() {
     hydratedIdsRef.current.add(song.id);
     // AI Chords flow: mark this song so the editor auto-opens Generate Chords.
     if (aiIntent) setAiGenerateSongId(song.id);
-    navigateTo({ kind: "editor", songId: song.id });
+    navigateTo({ kind: "editor", songId: song.id, ...folderOrigin(addTargetFolderId) });
     setPasteOpen(false);
     setPasteAiIntent(false);
     showToast(`Imported "${song.title}"`);
@@ -2675,7 +2690,7 @@ export default function Home() {
         for (const s of toCreate) hydratedIdsRef.current.add(s.id);
         if (toCreate.length) setSongs((prev) => [...toCreate, ...prev]);
         const r0 = resolved[0];
-        navigateTo({ kind: "editor", songId: r0.id });
+        navigateTo({ kind: "editor", songId: r0.id, ...folderOrigin(linkTarget) });
         showToast(r0.created ? `Imported "${r0.title}"` : `"${r0.title}" is already in your library`);
         // Folder flow: a reused song is already persisted; a freshly-created one
         // must finish saving before the link RPC (FK on song_id), so await it.
@@ -2718,7 +2733,7 @@ export default function Home() {
       const parsed = { ...parseSongText(text), userId: user?.id };
       hydratedIdsRef.current.add(parsed.id);
       setSongs((prev) => [parsed, ...prev]);
-      navigateTo({ kind: "editor", songId: parsed.id });
+      navigateTo({ kind: "editor", songId: parsed.id, ...folderOrigin(linkTarget) });
       // PDF/Word go through best-effort text extraction (chords/sections can need
       // touch-up); set that expectation in the success toast. .txt/ChordPro are
       // faithful, so they get the plain confirmation.
@@ -2824,7 +2839,7 @@ export default function Home() {
         (reused ? ` (${reused} already in library)` : ""),
     );
     if (failed) showToast(`${failed} of ${toCreate.length} songs failed to save`);
-    navigateTo(landOn ? { kind: "folders", subview: landOn } : { kind: "library", filter: "all" });
+    navigateTo(landOn ? { kind: "folders", subview: landOn } : (folderOrigin(p.linkTarget).returnTo ?? { kind: "library", filter: "all" }));
   };
 
   // Confirm handler for the multi-song review sheet. Mirrors the .sbp multi-song
@@ -2868,8 +2883,8 @@ export default function Home() {
         " — PDF import is best-effort; chords & sections may need touch-up",
     );
     if (failed) showToast(`${failed} of ${toCreate.length} songs failed to save`);
-    if (resolvedIds.length === 1) navigateTo({ kind: "editor", songId: resolvedIds[0] });
-    else navigateTo({ kind: "library", filter: "all" });
+    if (resolvedIds.length === 1) navigateTo({ kind: "editor", songId: resolvedIds[0], ...folderOrigin(pending.linkTarget) });
+    else navigateTo(folderOrigin(pending.linkTarget).returnTo ?? { kind: "library", filter: "all" });
   };
 
   // "Import as one song instead" — the pre-split behaviour, for when the split
@@ -2879,7 +2894,7 @@ export default function Home() {
     const parsed = { ...parseSongText(pending.wholeText), userId: user?.id };
     hydratedIdsRef.current.add(parsed.id);
     setSongs((prev) => [parsed, ...prev]);
-    navigateTo({ kind: "editor", songId: parsed.id });
+    navigateTo({ kind: "editor", songId: parsed.id, ...folderOrigin(pending.linkTarget) });
     showToast(`Imported "${parsed.title}"`);
     if (user) {
       await saveSongToDb(supabase, parsed, user.id);
@@ -3702,6 +3717,9 @@ export default function Home() {
               }}
               onBack={() => navigateTo(view.kind === "editor" && view.setlistId
                 ? { kind: "folders", subview: view.setlistId, tab: "setlists", fromTeamId: view.fromTeamId }
+                // Added via a folder/setlist's "+ Add Songs" → back to it (if it still exists).
+                : view.kind === "editor" && view.returnTo && folders.some((f) => f.id === view.returnTo!.subview)
+                  ? view.returnTo
                 // A team song opened from the Team page → back to that Team, on
                 // its Song Bank tab (if the Team still exists for me).
                 : view.kind === "editor" && view.fromTeamId && groups.some((g) => g.id === view.fromTeamId)
