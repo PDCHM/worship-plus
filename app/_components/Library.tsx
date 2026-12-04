@@ -1053,7 +1053,7 @@ function MenuItem({
   );
 }
 
-function DraftBadge() {
+export function DraftBadge() {
   return (
     <span title="Only you can see this." className="shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold uppercase tracking-wider">
       Only me
@@ -1061,7 +1061,7 @@ function DraftBadge() {
   );
 }
 
-function DotsButton({
+export function DotsButton({
   onClick,
 }: {
   onClick: (e: React.MouseEvent<HTMLElement>) => void;
@@ -1087,7 +1087,7 @@ function DotsButton({
   );
 }
 
-function StarButton({
+export function StarButton({
   favorite,
   onClick,
 }: {
@@ -1226,7 +1226,7 @@ function SortHeader({
   );
 }
 
-const KEY_COLORS: Record<string, { bg: string; fg: string }> = {
+export const KEY_COLORS: Record<string, { bg: string; fg: string }> = {
   C:    { bg: "#EEEDFE", fg: "#3C3489" },
   D:    { bg: "#E6F1FB", fg: "#0C447C" },
   E:    { bg: "#E1F5EE", fg: "#085041" },

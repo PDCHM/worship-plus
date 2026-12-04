@@ -9,7 +9,7 @@ import ConfirmDialog from "@/app/_components/ConfirmDialog";
 import FloatingMenu from "@/app/_components/FloatingMenu";
 import { PageTitleRow, ViewModeToggle, type ViewMode } from "@/app/_components/PageTitle";
 import { usePersistedState, oneOf } from "@/lib/usePersistedState";
-import { SongRow } from "@/app/_components/Library";
+import { DotsButton, DraftBadge, KEY_COLORS, StarButton } from "@/app/_components/Library";
 import SongReferences, { type SongLink } from "@/app/_components/SongReferences";
 import type { MyVersionItem } from "@/lib/privateVersions";
 
@@ -663,10 +663,15 @@ function ViewToggle({ value, onChange }: { value: "grid" | "list"; onChange: (v:
 
 function FolderDetail({
   folder, currentSongs, onNavigate, onRename, onDelete,
-  onAddSongs, onRemoveSong, onToggleFavorite, onOpenSong, showToast,
-  libraryView, onLibraryViewChange,
+  onAddSongs, onRemoveSong, onToggleFavorite, onOpenSong, onCommitOrder, showToast,
+  libraryView, onLibraryViewChange, canEditFolder,
 }: { folder: Folder; currentSongs: Song[] } & FoldersViewProps) {
   const [confirmDel, setConfirmDel] = useState<DeleteConfirm>(null);
+  // Manual order: drag a row (⠿ handle; press-and-hold on touch) — the same
+  // mechanism and persistence (folder_songs.position) as a setlist.
+  const canReorder = canEditFolder ? canEditFolder(folder) : true;
+  const { dragSongId, orderedSongs, containerRef, suppressClickRef, startDrag } =
+    useRowDragReorder(currentSongs, (order) => onCommitOrder(folder.id, order));
 
   return (
     <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6">
@@ -707,36 +712,71 @@ function FolderDetail({
           </button>
         </div>
       ) : libraryView === "list" ? (
-        // Compact list — reuses the SAME SongRow component as All Songs.
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-white dark:bg-slate-900">
-          <div className="grid items-center gap-2 sm:gap-3 px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 grid-cols-[1fr_64px_44px_32px_32px] sm:grid-cols-[1fr_140px_56px_32px_32px] text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            <span>Song</span>
-            <span>Artist</span>
-            <span className="text-center">Key</span>
-            <span />
-            <span />
-          </div>
-          {currentSongs.map((song, idx) => (
-            <SongRow
-              key={song.id}
-              song={song}
-              index={idx}
-              onOpen={() => onOpenSong(song.id)}
-              onToggleFavorite={() => onToggleFavorite(song.id)}
-              onMenu={(e) => {
-                e.stopPropagation();
-                setConfirmDel({
-                  title: "Remove from folder?",
-                  message: `Remove "${song.title}" from "${folder.name}"?`,
-                  onConfirm: () => { onRemoveSong(folder.id, song.id); showToast("Removed from folder"); },
-                });
-              }}
-              selectMode={false}
-              selected={false}
-              onToggleSelect={() => {}}
-              onEnterSelect={() => {}}
-            />
-          ))}
+        // Setlist-style rows: one card, hairline dividers, drag handle, full
+        // title (wraps, never truncated), artist, key pill, ⭐, ⋯. No numbers.
+        <div ref={containerRef} data-folder-list className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {orderedSongs.map((song) => {
+            const isDragging = dragSongId === song.id;
+            const keyColor = KEY_COLORS[song.key] ?? { bg: "#E6F1FB", fg: "#0C447C" };
+            return (
+              <div
+                key={song.id}
+                data-row-song-id={song.id}
+                onPointerDown={canReorder ? (e) => startDrag(e, song.id) : undefined}
+                className={
+                  "flex items-center gap-2 px-2 py-3 bg-white dark:bg-slate-900 group select-none transition-[transform,box-shadow,background-color] duration-150 " +
+                  (isDragging
+                    ? "scale-[1.03] shadow-lg ring-2 ring-[#9d8bff] dark:ring-[#735fee] bg-[#f3f0ff] dark:bg-[#2a2440]/40 z-10 relative"
+                    : "hover:bg-slate-50 dark:hover:bg-slate-800/50")
+                }
+              >
+                {canReorder && (
+                  <button
+                    type="button"
+                    aria-label="Drag to reorder"
+                    title="Drag to reorder"
+                    data-drag-handle
+                    className="w-7 h-7 rounded-md flex items-center justify-center text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-grab active:cursor-grabbing shrink-0"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>
+                  </button>
+                )}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${song.title}`}
+                  className={"flex-1 min-w-0 cursor-pointer " + (canReorder ? "px-1" : "px-2")}
+                  onClick={() => { if (!suppressClickRef.current) onOpenSong(song.id); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenSong(song.id); } }}
+                >
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    <span data-folder-song-title className="text-sm font-medium text-slate-900 dark:text-slate-100 break-words min-w-0">{song.title}</span>
+                    {song.isDraft && <span className="shrink-0 mt-0.5"><DraftBadge /></span>}
+                  </div>
+                  {song.artist && (
+                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{song.artist}</div>
+                  )}
+                </div>
+                <span
+                  className="shrink-0 inline-flex items-center justify-center min-w-[2.25rem] h-6 px-2 rounded-md text-[11px] font-bold tracking-wide"
+                  style={{ background: keyColor.bg, color: keyColor.fg }}
+                >
+                  {song.key}
+                </span>
+                <span className="shrink-0" onPointerDown={(e) => e.stopPropagation()}><StarButton favorite={song.favorite} onClick={() => onToggleFavorite(song.id)} /></span>
+                <span className="shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+                  <DotsButton onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDel({
+                      title: "Remove from folder?",
+                      message: `Remove "${song.title}" from "${folder.name}"?`,
+                      onConfirm: () => { onRemoveSong(folder.id, song.id); showToast("Removed from folder"); },
+                    });
+                  }} />
+                </span>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -763,60 +803,14 @@ function FolderDetail({
   );
 }
 
-/* ─── SetlistDetail ───────────────────────────────────────────────────────── */
-
-function SetlistDetail({
-  folder, currentSongs, folderSongs, cachedSongIds, onNavigate, onRename, onDelete,
-  onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist,
-  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onMoveToTeam, onOpenTeam, canEditFolder, canDeleteFolder,
-  songLinks, onAddLink, onUpdateLink, onDeleteLink, onReorderLinks, canEditSong, online, sharedSongsReady, privateVersionFor,
-  myVersionsFor, presenterToggleReady, onMyVersion,
-}: { folder: Folder; currentSongs: Song[] } & FoldersViewProps) {
-  const isOwner = folder.ownerId === currentUserId;
-  // Leader/editor/owner may mutate; plain team members are view-only (RLS enforced).
-  const canEdit = canEditFolder(folder);
-  // Which song's reference links are open in the quick-access modal (null = none).
-  // `add` opens straight into the add form (from the "+ Link" affordance).
-  const [linksSong, setLinksSong] = useState<{ id: string; add: boolean } | null>(null);
-  // When `edit` is set, the modal opens pre-filled to update that entry in place;
-  // otherwise it creates a new one of `type`.
-  const [eventModal, setEventModal] = useState<{ type: "rehearsal" | "event"; edit?: SetlistEvent } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<DeleteConfirm>(null);
-  // Draft songs are owner-only (RLS), so in a TEAM setlist they're silently
-  // invisible to everyone else. Surface it — display only, visibility rules
-  // unchanged:
-  //  • the draft's owner sees a "Draft · hidden from team" chip on its row;
-  //  • a leader/editor who doesn't own it can't load the song at all, but can
-  //    see its link row — so the gap between links and loaded songs is the
-  //    hidden-draft count (only trusted once the shared-songs load succeeded).
-  const isTeamSetlist = !!folder.groupId;
-  const hiddenDraftCount = isTeamSetlist && canEdit && sharedSongsReady
-    ? Math.max(0, folderSongs.filter((fs) => fs.folderId === folder.id).length - currentSongs.length)
-    : 0;
-  // My private versions here (only ever mine — RLS + owner-only songs).
-  const myVersions = myVersionsFor?.(folder.id) ?? [];
-  // Every song in this set has its content cached → safe to use with no
-  // network — incl. my versions ticked to play in presenter mode.
-  const offlineReady = currentSongs.length > 0
-    && currentSongs.every((s) => cachedSongIds.has(s.id))
-    && myVersions.every((v) => !v.usePresenter || !v.inSetlist || cachedSongIds.has(v.version.id));
-
-  const events = setlistEvents
-    .filter((e) => e.folderId === folder.id)
-    .sort((a, b) => {
-      // Events above rehearsals, then date ascending within each group.
-      if (a.eventType !== b.eventType) return a.eventType === "event" ? -1 : 1;
-      return a.eventDate.localeCompare(b.eventDate);
-    });
-  const rehearsalCount = events.filter((e) => e.eventType === "rehearsal").length;
-
-  // Mark this setlist as "seen" at its current song fingerprint so the
-  // Updated badge on the overview clears once the user opens it.
-  useEffect(() => {
-    try { localStorage.setItem("wp-setlist-seen-" + folder.id, setlistSignature(folderSongs, folder.id)); } catch {}
-  }, [folder.id, folderSongs]);
+/* ─── Drag-to-reorder for song rows (setlists + folders) ─────────────────────
+   Moved here unchanged from SetlistDetail so the folder list reuses the exact
+   same mechanism. Rows carry data-row-song-id; the drag handle data-drag-handle.
+   On drop, onCommit gets the new song order when it changed (the caller
+   persists it — folder_songs.position, via commitSetlistOrder). */
+function useRowDragReorder(items: Song[], onCommit: (orderedSongIds: string[]) => void) {
   const [dragSongId, setDragSongId] = useState<string | null>(null);
-  const [localOrder, setLocalOrder] = useState<string[]>(currentSongs.map((s) => s.id));
+  const [localOrder, setLocalOrder] = useState<string[]>(items.map((s) => s.id));
   const localOrderRef = useRef(localOrder);
   useEffect(() => { localOrderRef.current = localOrder; }, [localOrder]);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -828,14 +822,14 @@ function SetlistDetail({
 
   useEffect(() => {
     if (draggingRef.current) return;
-    setLocalOrder(currentSongs.map((s) => s.id));
-  }, [currentSongs]);
+    setLocalOrder(items.map((s) => s.id));
+  }, [items]);
 
   useEffect(() => () => {
     if (longPressTimer.current !== null) clearTimeout(longPressTimer.current);
   }, []);
 
-  const songById = new Map(currentSongs.map((s) => [s.id, s] as const));
+  const songById = new Map(items.map((s) => [s.id, s] as const));
   const orderedSongs = localOrder.map((id) => songById.get(id)).filter((s): s is Song => Boolean(s));
 
   // Unified drag start for both pointer types:
@@ -929,9 +923,9 @@ function SetlistDetail({
         suppressClickRef.current = true;
         window.setTimeout(() => { suppressClickRef.current = false; }, 100);
         const finalOrder = localOrderRef.current;
-        const before = currentSongs.map((s) => s.id).join("|");
+        const before = items.map((s) => s.id).join("|");
         const after = finalOrder.join("|");
-        if (before !== after) void onCommitOrder(folder.id, finalOrder);
+        if (before !== after) void onCommit(finalOrder);
       }
       draggingRef.current = false;
       setDragSongId(null);
@@ -949,6 +943,65 @@ function SetlistDetail({
       }, LONG_PRESS_MS);
     }
   };
+
+  return { dragSongId, orderedSongs, containerRef, suppressClickRef, startDrag };
+}
+
+/* ─── SetlistDetail ───────────────────────────────────────────────────────── */
+
+function SetlistDetail({
+  folder, currentSongs, folderSongs, cachedSongIds, onNavigate, onRename, onDelete,
+  onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist,
+  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onMoveToTeam, onOpenTeam, canEditFolder, canDeleteFolder,
+  songLinks, onAddLink, onUpdateLink, onDeleteLink, onReorderLinks, canEditSong, online, sharedSongsReady, privateVersionFor,
+  myVersionsFor, presenterToggleReady, onMyVersion,
+}: { folder: Folder; currentSongs: Song[] } & FoldersViewProps) {
+  const isOwner = folder.ownerId === currentUserId;
+  // Leader/editor/owner may mutate; plain team members are view-only (RLS enforced).
+  const canEdit = canEditFolder(folder);
+  // Which song's reference links are open in the quick-access modal (null = none).
+  // `add` opens straight into the add form (from the "+ Link" affordance).
+  const [linksSong, setLinksSong] = useState<{ id: string; add: boolean } | null>(null);
+  // When `edit` is set, the modal opens pre-filled to update that entry in place;
+  // otherwise it creates a new one of `type`.
+  const [eventModal, setEventModal] = useState<{ type: "rehearsal" | "event"; edit?: SetlistEvent } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<DeleteConfirm>(null);
+  // Draft songs are owner-only (RLS), so in a TEAM setlist they're silently
+  // invisible to everyone else. Surface it — display only, visibility rules
+  // unchanged:
+  //  • the draft's owner sees a "Draft · hidden from team" chip on its row;
+  //  • a leader/editor who doesn't own it can't load the song at all, but can
+  //    see its link row — so the gap between links and loaded songs is the
+  //    hidden-draft count (only trusted once the shared-songs load succeeded).
+  const isTeamSetlist = !!folder.groupId;
+  const hiddenDraftCount = isTeamSetlist && canEdit && sharedSongsReady
+    ? Math.max(0, folderSongs.filter((fs) => fs.folderId === folder.id).length - currentSongs.length)
+    : 0;
+  // My private versions here (only ever mine — RLS + owner-only songs).
+  const myVersions = myVersionsFor?.(folder.id) ?? [];
+  // Every song in this set has its content cached → safe to use with no
+  // network — incl. my versions ticked to play in presenter mode.
+  const offlineReady = currentSongs.length > 0
+    && currentSongs.every((s) => cachedSongIds.has(s.id))
+    && myVersions.every((v) => !v.usePresenter || !v.inSetlist || cachedSongIds.has(v.version.id));
+
+  const events = setlistEvents
+    .filter((e) => e.folderId === folder.id)
+    .sort((a, b) => {
+      // Events above rehearsals, then date ascending within each group.
+      if (a.eventType !== b.eventType) return a.eventType === "event" ? -1 : 1;
+      return a.eventDate.localeCompare(b.eventDate);
+    });
+  const rehearsalCount = events.filter((e) => e.eventType === "rehearsal").length;
+
+  // Mark this setlist as "seen" at its current song fingerprint so the
+  // Updated badge on the overview clears once the user opens it.
+  useEffect(() => {
+    try { localStorage.setItem("wp-setlist-seen-" + folder.id, setlistSignature(folderSongs, folder.id)); } catch {}
+  }, [folder.id, folderSongs]);
+  // Drag-to-reorder (shared with the folder list): see useRowDragReorder.
+  const { dragSongId, orderedSongs, containerRef, suppressClickRef, startDrag } =
+    useRowDragReorder(currentSongs, (order) => onCommitOrder(folder.id, order));
 
   return (
     <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-6">
