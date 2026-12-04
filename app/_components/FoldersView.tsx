@@ -83,7 +83,9 @@ export type FoldersViewProps = {
   onRemoveSong: (folderId: string, songId: string) => void;
   onToggleFavorite: (songId: string) => void;
   onCommitOrder: (folderId: string, orderedSongIds: string[]) => Promise<void>;
-  onOpenSong: (id: string, opts?: { setlistId?: string }) => void;
+  // opts.setlistId: opened from a setlist (Back → that setlist). opts.folderId:
+  // opened from a folder (Back → that folder).
+  onOpenSong: (id: string, opts?: { setlistId?: string; folderId?: string }) => void;
   // Shared per-user grid/list preference (same value the Library/All Songs toggle
   // uses), so an opened folder can switch between card grid and compact list.
   libraryView: "grid" | "list";
@@ -746,8 +748,8 @@ function FolderDetail({
                   tabIndex={0}
                   aria-label={`Open ${song.title}`}
                   className={"flex-1 min-w-0 cursor-pointer " + (canReorder ? "px-1" : "px-2")}
-                  onClick={() => { if (!suppressClickRef.current) onOpenSong(song.id); }}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenSong(song.id); } }}
+                  onClick={() => { if (!suppressClickRef.current) onOpenSong(song.id, { folderId: folder.id }); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenSong(song.id, { folderId: folder.id }); } }}
                 >
                   <div className="flex items-start gap-1.5 min-w-0">
                     <span data-folder-song-title className="text-sm font-medium text-slate-900 dark:text-slate-100 break-words min-w-0">{song.title}</span>
@@ -784,7 +786,7 @@ function FolderDetail({
             <SongCard
               key={song.id}
               song={song}
-              onClick={() => onOpenSong(song.id)}
+              onClick={() => onOpenSong(song.id, { folderId: folder.id })}
               onRemove={() => onRemoveSong(folder.id, song.id)}
             />
           ))}

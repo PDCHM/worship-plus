@@ -2443,7 +2443,10 @@ export default function Home() {
     setView(newView);
   };
 
-  const openSong = (id: string, opts?: { setlistId?: string }) => { markSongOpened(id); navigateTo({ kind: "editor", songId: id, setlistId: opts?.setlistId, fromTeamId: teamOriginFor(opts?.setlistId) }); };
+  // opts.folderId: opened from a folder's song list → Back returns to that
+  // folder (returnTo, same as the "+ Add Songs" flows; falls back to All Songs
+  // if the folder is gone). Setlist opens are unchanged.
+  const openSong = (id: string, opts?: { setlistId?: string; folderId?: string }) => { markSongOpened(id); navigateTo({ kind: "editor", songId: id, setlistId: opts?.setlistId, fromTeamId: teamOriginFor(opts?.setlistId), ...(opts?.folderId && !opts?.setlistId ? folderOrigin(opts.folderId) : {}) }); };
 
   const handleImportPasted = (song: Song, aiIntent = false) => {
     if (!guardOnline()) return;
