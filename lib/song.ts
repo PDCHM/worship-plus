@@ -260,10 +260,6 @@ export type Settings = {
   // Include the auto-generated chord diagrams above the chart when printing.
   // Remembered between prints; off by default so existing output is unchanged.
   printChordDiagrams: boolean;
-  // Setlist print: false = each song starts on a new page (stage use, the
-  // default); true = "Compact" — songs flow continuously, several per page
-  // where they fit (reference printouts).
-  printPackSongs: boolean;
   // Whether the floating metronome pill renders on songs with a saved BPM.
   showMetronomePill: boolean;
   // Metronome output mode. true = Silent: the visual beat bar blinks on tempo
@@ -286,7 +282,6 @@ export const DEFAULT_SETTINGS: Settings = {
   printOrientation: "portrait",
   showChords: true,
   printChordDiagrams: false,
-  printPackSongs: false,     // default: each song on a new page — unchanged output
   showMetronomePill: true,
   metronomeSilent: false,   // default Sound — unchanged behaviour for existing users
 };

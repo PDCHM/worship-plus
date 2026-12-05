@@ -68,7 +68,7 @@ const ACTIONS: Record<Action, ActionDef> = {
   },
   printall: {
     id: "printall", label: "Print all charts",
-    desc: "Opens the print dialog with all songs",
+    desc: "Opens print preview with all songs",
     color: "bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -132,7 +132,8 @@ export default function SetlistExportModal({
     if (result === true) { onClose(); return; }
     if (result === false) return;
     setLoading(id);
-    try { if (await result) onClose(); } finally { setLoading(null); }
+    // Android / desktop (async): close once it settles, as the original flow did.
+    try { await result; onClose(); } finally { setLoading(null); }
   };
 
   return (
