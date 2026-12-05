@@ -92,45 +92,46 @@ const GROUPS: { label: string; ids: Action[] }[] = [
 type Props = {
   setlistName: string;
   songCount: number;
-  onExportBundle: () => Promise<void> | void;
-  onExportPdf: () => boolean;   // prints synchronously; false = not printed
-  onExportWord: () => Promise<void> | void;
-  onExportSongList: () => Promise<void> | void;
-  onPrintAll: () => boolean;    // prints synchronously; false = not printed
-  /** The setlist's charts are loaded and ready to print (staged on open). */
+  // Every handler runs SYNCHRONOUSLY in the tap and returns whether it
+  // delivered (false = nothing happened, keep the sheet open). Word may return
+  // a promise on Android / desktop, where it's built on demand.
+  onExportBundle: () => boolean;
+  onExportPdf: () => boolean;
+  onExportWord: () => boolean | Promise<boolean>;
+  onExportSongList: () => boolean;
+  onPrintAll: () => boolean;
+  /** The setlist's songs are loaded (staged when the sheet opened). */
   printReady?: boolean;
-  /** Loading the charts failed — the print rows offer a retry. */
+  /** The Word file can be delivered now (on iOS it's pre-built on open). */
+  wordReady?: boolean;
+  /** Loading the songs failed — the rows that need them offer a retry. */
   printLoadFailed?: boolean;
+  onRetryLoad?: () => void;
   onClose: () => void;
 };
 
 export default function SetlistExportModal({
-  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, printLoadFailed = false, onClose,
+  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, onClose,
 }: Props) {
   const [loading, setLoading] = useState<Action | null>(null);
 
-  const isPrint = (id: Action) => id === "pdf" || id === "printall";
+  // Actions that need the songs' full content (staged when the sheet opened).
+  const needsSongs = (id: Action) => id !== "songlist";
+  const ready = (id: Action) => id === "songlist" || (id === "word" ? wordReady : printReady);
 
+  // iOS Safari / WebKit only honours window.print() and the share sheet (how
+  // files reach an iPhone) inside the tap's user gesture. So the handler is
+  // called FIRST and synchronously — nothing awaited before it.
   const handle = async (id: Action) => {
     if (loading) return;
-    // PDF / Print all: window.print() runs SYNCHRONOUSLY in this tap — nothing
-    // awaited first. iOS Safari / WebKit silently ignores print() outside the
-    // user gesture. The charts were staged when this sheet opened.
-    if (isPrint(id)) {
-      if (printLoadFailed) { onPrintAll(); return; }   // retries loading the charts
-      if (!printReady) return;
-      const printed = id === "pdf" ? onExportPdf() : onPrintAll();
-      if (printed) onClose();
-      return;
-    }
+    if (needsSongs(id) && printLoadFailed) { onRetryLoad?.(); return; }
+    if (!ready(id)) return;
+    const run = { bundle: onExportBundle, pdf: onExportPdf, word: onExportWord, songlist: onExportSongList, printall: onPrintAll }[id];
+    const result = run();
+    if (result === true) { onClose(); return; }
+    if (result === false) return;
     setLoading(id);
-    try {
-      if (id === "bundle")   { await onExportBundle();   onClose(); }
-      if (id === "word")     { await onExportWord();      onClose(); }
-      if (id === "songlist") { await onExportSongList();  onClose(); }
-    } finally {
-      setLoading(null);
-    }
+    try { if (await result) onClose(); } finally { setLoading(null); }
   };
 
   return (
@@ -159,8 +160,8 @@ export default function SetlistExportModal({
               </div>
               {group.ids.map((id) => {
                 const a = ACTIONS[id];
-                const failed = isPrint(a.id) && printLoadFailed;
-                const preparing = isPrint(a.id) && !printReady && !failed;
+                const failed = needsSongs(a.id) && printLoadFailed;
+                const preparing = !ready(a.id) && !failed;
                 const isLoading = loading === a.id || preparing;
                 return (
                   <button
@@ -178,7 +179,7 @@ export default function SetlistExportModal({
                         <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{a.label}</span>
                         {a.ext && <span className="text-[10px] font-mono text-slate-500 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-1 rounded">{a.ext}</span>}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">{failed ? "Couldn't load charts — tap to retry" : preparing ? "Preparing charts…" : a.desc}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">{failed ? "Couldn't load songs — tap to retry" : preparing ? "Preparing…" : a.desc}</p>
                     </div>
                     <svg className="shrink-0 text-slate-300 dark:text-slate-600" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

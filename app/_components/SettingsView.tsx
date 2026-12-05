@@ -1,5 +1,6 @@
 "use client";
 
+import { deliverFile } from "@/lib/deliverFile";
 import { FREE_MODEL } from "@/lib/flags";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -345,14 +346,10 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
         return;
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `worship-plus-export-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      // Fetched first, so no tap gesture is left for the iOS share sheet;
+      // deliverFile then falls back to a download (revoked after a delay, which
+      // WebKit needs — an instant revoke could abort it).
+      deliverFile(blob, `worship-plus-export-${new Date().toISOString().slice(0, 10)}.json`);
     } catch {
       setExportError("Could not build your export. Check your connection.");
     } finally {

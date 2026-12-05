@@ -38,6 +38,7 @@ import ErrorBoundary from "@/app/_components/ErrorBoundary";
 import { type SongLink } from "@/app/_components/SongReferences";
 import FoldersView, { AddSongsModal, type Folder, type FolderSong, type SetlistEvent } from "@/app/_components/FoldersView";
 import GroupsView, { TeamMembersSheet, type Group, type GroupMember, type GroupSong, type MemberRole } from "@/app/_components/GroupsView";
+import { deliverFile, isIOS } from "@/lib/deliverFile";
 import PrintLayout from "@/app/_components/PrintLayout";
 import SetlistPrintLayout from "@/app/_components/SetlistPrintLayout";
 import SetlistExportModal from "@/app/_components/SetlistExportModal";
@@ -143,13 +144,9 @@ function safeFilename(title: string): string {
   return cleaned || "Setlist";
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
-}
+// Exports go through deliverFile (iOS: share sheet; elsewhere: download).
+// Call it synchronously inside the tap — see lib/deliverFile.
+const downloadBlob = deliverFile;
 
 type LibraryView = "grid" | "list";
 
@@ -694,6 +691,9 @@ export default function Home() {
   // its print rows offer a retry instead of staying on "Preparing…".
   const [printLoadFailed, setPrintLoadFailed] = useState<string | null>(null);
   const [printLoadTry, setPrintLoadTry] = useState(0);
+  // iOS only: the setlist's .docx, built when the Export sheet opens so the
+  // Word tap can hand it to the share sheet synchronously.
+  const [stagedWord, setStagedWord] = useState<{ folderId: string; blob: Blob } | null>(null);
   const printTitleRef = useRef<string>("Setlist");
   const setlistPrintedRef = useRef(false);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -1855,13 +1855,21 @@ export default function Home() {
     return hydrated;
   };
 
-  // Export a whole setlist as a single .worship bundle.
-  const exportSetlistBundle = async (folderId: string) => {
+  // The open setlist's songs, staged with full content when its Export sheet
+  // opened (see the staging effect below) — null until ready. Exports build
+  // from these SYNCHRONOUSLY so the file is delivered inside the tap (iOS).
+  const stagedSetlistSongs = (folderId: string): Song[] | null => {
+    if (printSongsFor !== folderId || !printSongs) { showToast("Preparing songs…"); return null; }
+    if (printSongs.length === 0) { showToast("No songs to export"); return null; }
+    return printSongs;
+  };
+
+  // Export a whole setlist as a single .worship bundle. Synchronous (iOS).
+  const exportSetlistBundle = (folderId: string): boolean => {
     const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return;
-    const hydrated = await hydrateSetlistSongs(folderId);
-    if (!hydrated) return;
-    if (hydrated.length === 0) { showToast("No songs to export"); return; }
+    if (!folder) return false;
+    const hydrated = stagedSetlistSongs(folderId);
+    if (!hydrated) return false;
     const payload = JSON.stringify(
       {
         type: "worship-setlist-bundle",
@@ -1873,15 +1881,16 @@ export default function Home() {
     );
     downloadBlob(new Blob([payload], { type: "application/json" }), safeFilename(folder.name) + ".worship");
     showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
+    return true;
   };
 
   // Export a plain-text song list (titles, artists, keys) — no song content,
   // so no hydration needed.
-  const exportSetlistSongList = (folderId: string) => {
+  const exportSetlistSongList = (folderId: string): boolean => {
     const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return;
+    if (!folder) return false;
     const ordered = orderedFolderSongs(folderId);
-    if (ordered.length === 0) { showToast("No songs to export"); return; }
+    if (ordered.length === 0) { showToast("No songs to export"); return false; }
     const lines: string[] = [folder.name];
     if (folder.date) {
       lines.push(new Date(folder.date + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
@@ -1894,17 +1903,13 @@ export default function Home() {
     lines.push("Worship+ · https://worshipplus.life");
     downloadBlob(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }), safeFilename(folder.name) + " — songs.txt");
     showToast("Exported song list");
+    return true;
   };
 
   // Export the whole setlist as one .docx — songs in order, each starting on a
   // new page with its title, key/capo/bpm, and full chord chart.
-  const exportSetlistWord = async (folderId: string) => {
-    const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return;
-    const hydrated = await hydrateSetlistSongs(folderId);
-    if (!hydrated) return;
-    if (hydrated.length === 0) { showToast("No songs to export"); return; }
-
+  // Builds the .docx (async: lazy-loads docx and packs the file).
+  const buildSetlistWord = async (folder: Folder, hydrated: Song[]): Promise<Blob> => {
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import("docx");
     const pxPerChar = 17 * 0.55;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1967,9 +1972,25 @@ export default function Home() {
     });
 
     const doc = new Document({ sections: [{ properties: {}, children }] });
-    const blob = await Packer.toBlob(doc);
-    downloadBlob(blob, safeFilename(folder.name) + ".docx");
-    showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
+    return Packer.toBlob(doc);
+  };
+
+  // Export the setlist as Word. On iOS the .docx was built when the sheet
+  // opened (stagedWord) so it's delivered synchronously inside the tap; on
+  // Android / desktop it's built now and downloaded (no gesture needed there).
+  const exportSetlistWord = (folderId: string): boolean | Promise<boolean> => {
+    const folder = folders.find((f) => f.id === folderId);
+    if (!folder) return false;
+    const hydrated = stagedSetlistSongs(folderId);
+    if (!hydrated) return false;
+    const done = (blob: Blob) => {
+      downloadBlob(blob, safeFilename(folder.name) + ".docx");
+      showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
+      return true;
+    };
+    if (stagedWord?.folderId === folderId) return done(stagedWord.blob);
+    if (isIOS()) { showToast("Preparing Word file…"); return false; }
+    return buildSetlistWord(folder, hydrated).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
   };
 
   // Stage a setlist's charts for print when its Export sheet opens: hydrate
@@ -1989,6 +2010,13 @@ export default function Home() {
       setPrintLoadFailed(null);
       setPrintSongs(hydrated);
       setPrintSongsFor(exportSetlistId);
+      const folder = folders.find((f) => f.id === exportSetlistId);
+      if (isIOS() && folder && hydrated.length > 0) {
+        void buildSetlistWord(folder, hydrated).then(
+          (blob) => { if (!cancelled) setStagedWord({ folderId: exportSetlistId, blob }); },
+          (e) => logErr("setlist export: prebuild word", e as Error),
+        );
+      }
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2001,6 +2029,7 @@ export default function Home() {
   const closeSetlistExport = () => {
     setExportSetlistId(null);
     setPrintLoadFailed(null);
+    setStagedWord(null);
     if (!setlistPrintedRef.current) clearStagedPrint();
   };
 
@@ -3916,7 +3945,9 @@ export default function Home() {
             setlistName={folder.name}
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
+            onRetryLoad={() => printSetlist(exportSetlistId)}
             printReady={printSongsFor === exportSetlistId && printSongs != null}
+            wordReady={printSongsFor === exportSetlistId && printSongs != null && (!isIOS() || stagedWord?.folderId === exportSetlistId)}
             printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
