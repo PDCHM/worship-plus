@@ -4805,14 +4805,17 @@ export default function SongEditor({
               artist, with slightly tighter gaps / −+ buttons, and FIXED widths
               for the value cells, the "Play X" label and the Tempo pill — so the
               row is the same width whatever the key / BPM / capo, and whether
-              Tempo wraps depends only on the screen width and whether a capo is
-              set (never on a value changed earlier, e.g. in presenter). */}
+              Tempo wraps depends only on the screen width (never on a value
+              changed earlier, e.g. in presenter). With a capo, "Play X" sits on
+              its own small line under the Capo stepper, so it takes no room in
+              the row. */}
           <div className="flex flex-1 min-w-0 items-start sm:items-center gap-x-2 sm:gap-x-3 max-sm:basis-full" data-key-line>
-          <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5">
-          {/* ≤340px (e.g. 320px phones) WITH a capo: the "Play X" label drops
-              under the Capo stepper, so Key and Capo stay together on line 1. */}
-          <span className={"flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5" + (hasCapo ? " max-[340px]:items-start" : "")} data-keycapo>
-          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-[340px]:h-8" : "")}>
+          <div className={"flex flex-1 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5" + (hasCapo ? " max-sm:items-start" : "")}>
+          {/* Phones WITH a capo: the "Play X" label sits under the Capo stepper
+              (not beside it), so Key · Capo · Tempo keep their no-capo widths;
+              line-1 controls top-align with the steppers. */}
+          <span className={"flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5" + (hasCapo ? " max-sm:items-start" : "")} data-keycapo>
+          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-sm:h-8" : "")}>
             <span>Key</span>
             <Stepper label="Key" value={song.key} decLabel="Previous key" incLabel="Next key"
               onDec={() => stepKey(-1)} onInc={() => stepKey(1)} open={keyPickerOpen} onOpen={() => openPicker("key")}>
@@ -4820,9 +4823,9 @@ export default function SongEditor({
             </Stepper>
           </span>
           {/* Capo: − fret +, then "Play X" (the shapes the chart shows) when set. */}
-          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-[340px]:items-start" : "")}>
-            <span className={hasCapo ? "max-[340px]:h-8 max-[340px]:flex max-[340px]:items-center" : undefined}>Capo</span>
-            <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:flex-col max-[340px]:gap-0.5" : "")}>
+          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-sm:items-start" : "")}>
+            <span className={hasCapo ? "max-sm:h-8 max-sm:flex max-sm:items-center" : undefined}>Capo</span>
+            <span className={"flex items-center gap-1.5" + (hasCapo ? " max-sm:flex-col max-sm:gap-0.5" : "")}>
             <Stepper label="Capo" value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
               onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
               decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
@@ -4831,7 +4834,7 @@ export default function SongEditor({
             </Stepper>
             {hasCapo && (
               <span data-play-key title="Capo shifts the displayed chord shapes down; the sounding key is unchanged."
-                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-sm:inline-block max-sm:w-[44px] max-[340px]:w-auto max-[340px]:text-[11px] max-[340px]:leading-none">Play {playKey(song.key, song.capo)}</span>
+                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-sm:text-[11px] max-sm:leading-none">Play {playKey(song.key, song.capo)}</span>
             )}
             </span>
           </span>
