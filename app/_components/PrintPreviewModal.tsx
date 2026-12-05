@@ -239,6 +239,11 @@ function PaperContent({ song, settings, sectionStyles, cols, paperW, paperH }: {
       // centered off-screen and clipped; falls back to fixed paperW on desktop.
       maxWidth: "100%",
       minHeight: paperH,
+      // Never shrink below the content: in the setlist preview the papers are
+      // flex items of a fixed-height scroll column, and with an explicit
+      // minHeight they'd otherwise shrink to exactly one page and let a long
+      // chart (chords / diagrams) spill over the next song's paper.
+      flexShrink: 0,
       background: "#fff",
       boxShadow: "0 8px 40px rgba(0,0,0,0.25)",
       // ≥16px left/right padding on small screens, up to 48px on large.
