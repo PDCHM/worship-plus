@@ -68,7 +68,7 @@ const ACTIONS: Record<Action, ActionDef> = {
   },
   printall: {
     id: "printall", label: "Print all charts",
-    desc: "Opens print preview with all songs",
+    desc: "Opens the print dialog with all songs",
     color: "bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -93,27 +93,41 @@ type Props = {
   setlistName: string;
   songCount: number;
   onExportBundle: () => Promise<void> | void;
-  onExportPdf: () => Promise<void> | void;
+  onExportPdf: () => boolean;   // prints synchronously; false = not printed
   onExportWord: () => Promise<void> | void;
   onExportSongList: () => Promise<void> | void;
-  onPrintAll: () => Promise<void> | void;
+  onPrintAll: () => boolean;    // prints synchronously; false = not printed
+  /** The setlist's charts are loaded and ready to print (staged on open). */
+  printReady?: boolean;
+  /** Loading the charts failed — the print rows offer a retry. */
+  printLoadFailed?: boolean;
   onClose: () => void;
 };
 
 export default function SetlistExportModal({
-  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, onClose,
+  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, printLoadFailed = false, onClose,
 }: Props) {
   const [loading, setLoading] = useState<Action | null>(null);
 
+  const isPrint = (id: Action) => id === "pdf" || id === "printall";
+
   const handle = async (id: Action) => {
     if (loading) return;
+    // PDF / Print all: window.print() runs SYNCHRONOUSLY in this tap — nothing
+    // awaited first. iOS Safari / WebKit silently ignores print() outside the
+    // user gesture. The charts were staged when this sheet opened.
+    if (isPrint(id)) {
+      if (printLoadFailed) { onPrintAll(); return; }   // retries loading the charts
+      if (!printReady) return;
+      const printed = id === "pdf" ? onExportPdf() : onPrintAll();
+      if (printed) onClose();
+      return;
+    }
     setLoading(id);
     try {
       if (id === "bundle")   { await onExportBundle();   onClose(); }
-      if (id === "pdf")      { await onExportPdf();       onClose(); }
       if (id === "word")     { await onExportWord();      onClose(); }
       if (id === "songlist") { await onExportSongList();  onClose(); }
-      if (id === "printall") { await onPrintAll();        onClose(); }
     } finally {
       setLoading(null);
     }
@@ -145,13 +159,15 @@ export default function SetlistExportModal({
               </div>
               {group.ids.map((id) => {
                 const a = ACTIONS[id];
-                const isLoading = loading === a.id;
+                const failed = isPrint(a.id) && printLoadFailed;
+                const preparing = isPrint(a.id) && !printReady && !failed;
+                const isLoading = loading === a.id || preparing;
                 return (
                   <button
                     key={a.id}
                     type="button"
                     onClick={() => handle(a.id)}
-                    disabled={!!loading}
+                    disabled={!!loading || preparing}
                     className="w-full flex items-center gap-3.5 px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${a.color}`}>
@@ -162,7 +178,7 @@ export default function SetlistExportModal({
                         <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">{a.label}</span>
                         {a.ext && <span className="text-[10px] font-mono text-slate-500 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-1 rounded">{a.ext}</span>}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">{a.desc}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">{failed ? "Couldn't load charts — tap to retry" : preparing ? "Preparing charts…" : a.desc}</p>
                     </div>
                     <svg className="shrink-0 text-slate-300 dark:text-slate-600" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

@@ -684,8 +684,18 @@ export default function Home() {
   // Setlist export modal target (folder id) + the hydrated songs queued for a
   // whole-setlist print run.
   const [exportSetlistId, setExportSetlistId] = useState<string | null>(null);
+  // Whole-setlist print. The charts are loaded and mounted (hidden) as soon as
+  // the Export sheet opens, so the Print tap can call window.print()
+  // SYNCHRONOUSLY — iOS Safari / WebKit silently drops print() that runs after
+  // an await or a timer (outside the tap's user gesture).
   const [printSongs, setPrintSongs] = useState<Song[] | null>(null);
+  const [printSongsFor, setPrintSongsFor] = useState<string | null>(null);
+  // The open setlist whose charts failed to load (offline / network error):
+  // its print rows offer a retry instead of staying on "Preparing…".
+  const [printLoadFailed, setPrintLoadFailed] = useState<string | null>(null);
+  const [printLoadTry, setPrintLoadTry] = useState(0);
   const printTitleRef = useRef<string>("Setlist");
+  const setlistPrintedRef = useRef(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   // Team whose members sheet is open over the current screen (setlist → team
@@ -1962,31 +1972,56 @@ export default function Home() {
     showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
   };
 
-  // Print all charts in a setlist: hydrate every song, then queue them for the
-  // SetlistPrintLayout (the print effect fires once they mount).
-  const printSetlist = async (folderId: string) => {
-    const hydrated = await hydrateSetlistSongs(folderId);
-    if (!hydrated) return;
-    if (hydrated.length === 0) { showToast("No songs to print"); return; }
-    printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
-    setPrintSongs(hydrated);
+  // Stage a setlist's charts for print when its Export sheet opens: hydrate
+  // every song and mount them in the (hidden) SetlistPrintLayout, ready for a
+  // synchronous print on tap.
+  // Readiness is printSongsFor === the open setlist, so stale charts from an
+  // earlier setlist are never printed.
+  const exportOpenRef = useRef<string | null>(null);
+  useEffect(() => {
+    exportOpenRef.current = exportSetlistId;
+    if (!exportSetlistId) return;
+    setlistPrintedRef.current = false;
+    let cancelled = false;
+    void hydrateSetlistSongs(exportSetlistId).then((hydrated) => {
+      if (cancelled) return;
+      if (!hydrated) { setPrintLoadFailed(exportSetlistId); return; }
+      setPrintLoadFailed(null);
+      setPrintSongs(hydrated);
+      setPrintSongsFor(exportSetlistId);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exportSetlistId, printLoadTry]);
+
+  const clearStagedPrint = () => { setPrintSongs(null); setPrintSongsFor(null); };
+  // Close the Export sheet. Charts of a print that was just started stay
+  // mounted (iOS print() returns before its print sheet has captured the
+  // page); afterprint / the fallback in printSetlist clears them.
+  const closeSetlistExport = () => {
+    setExportSetlistId(null);
+    setPrintLoadFailed(null);
+    if (!setlistPrintedRef.current) clearStagedPrint();
   };
 
-  // Once the whole-setlist print layout has mounted, fire the print dialog and
-  // clear the queued songs when it's dismissed (afterprint), with a fallback.
-  useEffect(() => {
-    if (!printSongs) return;
-    const start = window.setTimeout(() => triggerPrint(printTitleRef.current), 120);
-    const clear = () => setPrintSongs(null);
-    window.addEventListener("afterprint", clear);
-    const fallback = window.setTimeout(clear, 60000);
-    return () => {
-      window.clearTimeout(start);
-      window.clearTimeout(fallback);
+  // Print all charts in a setlist. MUST stay synchronous (no await / timer
+  // before window.print()) — it runs inside the Print tap.
+  const printSetlist = (folderId: string): boolean => {
+    if (printLoadFailed === folderId) { setPrintLoadFailed(null); setPrintLoadTry((n) => n + 1); return false; }
+    if (printSongsFor !== folderId || !printSongs) { showToast("Preparing charts…"); return false; }
+    if (printSongs.length === 0) { showToast("No songs to print"); return false; }
+    printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
+    setlistPrintedRef.current = true;
+    const clear = () => {
       window.removeEventListener("afterprint", clear);
+      setlistPrintedRef.current = false;
+      if (!exportOpenRef.current) clearStagedPrint();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [printSongs]);
+    window.addEventListener("afterprint", clear);
+    window.setTimeout(clear, 60000);
+    triggerPrint(printTitleRef.current);
+    return true;
+  };
 
   // Hydrate the song under the editor; load a setlist's songs when it opens.
   useEffect(() => {
@@ -2928,9 +2963,13 @@ export default function Home() {
     document.title = docTitle || "Worship+";
     const restore = () => { document.title = prevTitle; window.removeEventListener("afterprint", restore); };
     window.addEventListener("afterprint", restore);
+    // Called synchronously from the Print tap (see printSetlist / the preview's
+    // Print button): iOS Safari only honours print() inside a user gesture.
     window.print();
-    // Fallback restore for browsers that don't reliably fire afterprint.
-    setTimeout(restore, 1000);
+    // Fallback restore for browsers that don't reliably fire afterprint. Long
+    // enough that iOS (whose print() returns while its print sheet is still
+    // open) keeps the song / setlist name for "Save to Files".
+    setTimeout(restore, 60000);
   };
 
   const handlePrint = () => {
@@ -3877,11 +3916,13 @@ export default function Home() {
             setlistName={folder.name}
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
+            printReady={printSongsFor === exportSetlistId && printSongs != null}
+            printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
             onExportSongList={() => exportSetlistSongList(exportSetlistId)}
             onPrintAll={() => printSetlist(exportSetlistId)}
-            onClose={() => setExportSetlistId(null)}
+            onClose={closeSetlistExport}
           />
         );
       })()}

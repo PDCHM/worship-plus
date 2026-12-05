@@ -135,7 +135,14 @@ export default function PrintPreviewModal({
           )}
         </div>
         <button type="button"
-          onClick={() => { onClose(); setTimeout(onPrint, 80); }}
+          onClick={() => {
+            // print() FIRST and synchronously, inside this tap — iOS Safari /
+            // WebKit silently ignores print() after a timer or await. The
+            // preview is hidden from print by the print CSS, so it can close
+            // afterwards.
+            onPrint();
+            onClose();
+          }}
           className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-[#735fee] text-white hover:bg-[#6650e6] flex items-center justify-center gap-2 transition-colors shadow-sm shadow-violet-500/20">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"/>
