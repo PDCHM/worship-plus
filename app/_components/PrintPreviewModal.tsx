@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { ChordDiagramSheet, preloadChordData } from "@/app/_components/ChordDiagrams";
 import { uniqueChordSymbols } from "@/lib/chords/diagrams";
+import { setPrintDiagramInstrument, usePrintDiagramInstrument, withPrintInstrument } from "@/lib/diagramInstrument";
 import { CHORD_FONT_CLAMP, LYRIC_FONT_CLAMP, buildChordLine, capoChord, capoChords, chunkSectionsForColumns, playKey, getEffectiveStyle, getSectionColorKey, getSectionStyleKey, type SectionStyles, type Song, type Settings } from "@/lib/song";
 
 const FONT_CSS: Record<string, string> = {
@@ -38,9 +39,12 @@ type Props = {
 };
 
 export default function PrintPreviewModal({
-  song, songs: songsProp, subtitle, fileName, settings, sectionStyles, viewMode,
+  song, songs: songsProp, subtitle, fileName, settings, sectionStyles: baseSectionStyles, viewMode,
   onSettingsChange, chords, onChordsChange, onPrint, onClose,
 }: Props) {
+  // Guitar / Keyboard diagrams: this device's choice (falls back to the profile's).
+  const deviceInstrument = usePrintDiagramInstrument();
+  const sectionStyles = useMemo(() => withPrintInstrument(baseSectionStyles, deviceInstrument), [baseSectionStyles, deviceInstrument]);
   const songs = useMemo(() => songsProp ?? (song ? [song] : []), [songsProp, song]);
   const update = (patch: Partial<Settings>) => onSettingsChange({ ...settings, ...patch });
 
@@ -279,6 +283,7 @@ function PaperContent({ song, settings, sectionStyles, cols, paperW, paperH }: {
           symbols={uniqueChordSymbols(song.sections.flatMap((sec) => sec.lines.flatMap((ln) => ln.chords.map((ch) => capoChord(ch.chord, song.key, song.capo)))))}
           instrument={sectionStyles.prefs.chordDiagramInstrument ?? "guitar"}
           fontSize={fontSize}
+          onInstrumentChange={setPrintDiagramInstrument}
         />
       )}
 

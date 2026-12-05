@@ -242,7 +242,7 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
           cx += cd.w + 8;
         }
         const y0 = top;
-        const label = `Chords · ${instrument === "guitar" ? "Guitar" : "Piano"}`;
+        const label = `Chords · ${instrument === "guitar" ? "Guitar" : "Keyboard"}`;
         page.push((c) => {
           c.fillStyle = "#444";
           c.font = `700 ${headFs}px ${sans}`;
@@ -361,7 +361,7 @@ function drawPiano(c: Ctx, voicing: PianoVoicing, ox: number, oy: number) {
   const bassPc = voicing.bass ? pitchClass(voicing.bass) : null;
   const ww = W / WHITE.length, bw = ww * 0.58, bh = H * 0.6;
   const fill = (pc: number, black: boolean) =>
-    bassPc === pc ? "#fbbf24" : on.has(pc) ? "#b7a7ff" : black ? "#111111" : "#ffffff";
+    bassPc === pc ? "#4c36d6" : on.has(pc) ? "#b7a7ff" : black ? "#111111" : "#ffffff";
   WHITE.forEach((pc, i) => {
     const pressed = on.has(pc) && bassPc !== pc;
     roundRect(c, ox + i * ww, oy, ww - 0.6, H, 1.5);

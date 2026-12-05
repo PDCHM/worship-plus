@@ -78,7 +78,7 @@ function GuitarDiagram({ shape }: { shape: GuitarShape }) {
 
 /* PianoDiagram — one octave plus the leading C, with the chord's pitch classes
    filled. The slash bass gets its own accent so an inversion reads at a glance. */
-function PianoDiagram({ voicing }: { voicing: PianoVoicing }) {
+function PianoDiagram({ voicing, bassFill = "fill-amber-400" }: { voicing: PianoVoicing; bassFill?: string }) {
   const W = 62, H = 40;
   const WHITE = [0, 2, 4, 5, 7, 9, 11];                 // C D E F G A B
   const BLACK: { pc: number; after: number }[] = [
@@ -89,7 +89,7 @@ function PianoDiagram({ voicing }: { voicing: PianoVoicing }) {
   const ww = W / WHITE.length, bw = ww * 0.58, bh = H * 0.6;
 
   const fill = (pc: number, black: boolean) =>
-    bassPc === pc ? "fill-amber-400"
+    bassPc === pc ? bassFill
       : on.has(pc) ? "fill-[#b7a7ff]"
         // Un-pressed black keys are a true near-black in BOTH themes (they used
         // slate-700 / slate-500 — grey, and lavender-grey in dark mode since the
@@ -158,10 +158,12 @@ export async function preloadChordData(): Promise<void> {
    primitives as the on-screen strip. print-color-adjust keeps the fretboard
    dots and highlighted keys from being dropped by the browser's
    remove-backgrounds print behaviour. */
-export function ChordDiagramSheet({ symbols, instrument, fontSize }: {
+export function ChordDiagramSheet({ symbols, instrument, fontSize, onInstrumentChange }: {
   symbols: string[];
   instrument: DiagramInstrument;
   fontSize?: number;
+  /** Print previews only: show a Guitar / Keyboard switch beside "Chords". */
+  onInstrumentChange?: (i: DiagramInstrument) => void;
 }) {
   const [ready, setReady] = useState(0);
   useEffect(() => {
@@ -180,7 +182,21 @@ export function ChordDiagramSheet({ symbols, instrument, fontSize }: {
       className="mb-3"
     >
       <div style={{ fontSize: `${(fontSize ?? 12) * 0.8}px`, fontWeight: 700, color: "#444", marginBottom: "0.25em" }}>
-        Chords · {instrument === "guitar" ? "Guitar" : "Piano"}
+        {onInstrumentChange ? (
+          <span className="inline-flex items-center gap-2">
+            Chords
+            <span role="radiogroup" aria-label="Diagram type" className="inline-flex rounded-md bg-slate-100 p-0.5" style={{ fontSize: 11, fontWeight: 600 }}>
+              {(["guitar", "piano"] as const).map((i) => (
+                <button key={i} type="button" role="radio" aria-checked={instrument === i} onClick={() => onInstrumentChange(i)}
+                  className={"px-2 h-6 rounded " + (instrument === i ? "bg-white text-[#6350ef] shadow-sm" : "text-slate-500")}>
+                  {i === "guitar" ? "Guitar" : "Keyboard"}
+                </button>
+              ))}
+            </span>
+          </span>
+        ) : (
+          <>Chords · {instrument === "guitar" ? "Guitar" : "Keyboard"}</>
+        )}
       </div>
       <div className="flex flex-wrap gap-x-2 gap-y-1">
         {symbols.map((sym) => {
@@ -190,7 +206,7 @@ export function ChordDiagramSheet({ symbols, instrument, fontSize }: {
           return (
             <div key={sym} className="flex flex-col items-center" style={{ breakInside: "avoid" }}>
               <span style={{ fontSize: `${(fontSize ?? 12) * 0.78}px`, fontWeight: 700, lineHeight: 1.1 }}>{sym}</span>
-              {instrument === "guitar" ? <GuitarDiagram shape={g!} /> : <PianoDiagram voicing={p!} />}
+              {instrument === "guitar" ? <GuitarDiagram shape={g!} /> : <PianoDiagram voicing={p!} bassFill="fill-[#4c36d6]" />}
             </div>
           );
         })}

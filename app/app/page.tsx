@@ -44,6 +44,7 @@ import PrintLayout from "@/app/_components/PrintLayout";
 import SetlistPrintLayout from "@/app/_components/SetlistPrintLayout";
 import SetlistExportModal from "@/app/_components/SetlistExportModal";
 import PrintPreviewModal from "@/app/_components/PrintPreviewModal";
+import { usePrintDiagramInstrument, withPrintInstrument } from "@/lib/diagramInstrument";
 import * as PV from "@/lib/privateVersions";
 import type { SetlistOverride } from "@/lib/privateVersions";
 import {
@@ -723,6 +724,10 @@ export default function Home() {
   const [groupSongs, setGroupSongs] = useState<GroupSong[]>([]);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
   const [sectionStyles, setSectionStyles] = useState<SectionStyles>(DEFAULT_SECTION_STYLES);
+  // Print / PDF: this device's Guitar / Keyboard diagram choice (set in the
+  // print previews) applied over the profile's diagram instrument.
+  const printDiagramInstrument = usePrintDiagramInstrument();
+  const printSectionStyles = useMemo(() => withPrintInstrument(sectionStyles, printDiagramInstrument), [sectionStyles, printDiagramInstrument]);
   // Set once the user changes section styles (e.g. the chart font) this session,
   // so the async startup profile fetch can't land late and clobber their choice
   // back to the value the DB held at app-start.
@@ -3990,8 +3995,8 @@ export default function Home() {
 
       {!editorMarkup && <BottomTabs view={view} onNavigate={navigateTo} onAdd={() => { setAddTargetFolderId(null); setAddSheetOpen(true); }} />}
 
-      {activeSong && <PrintLayout song={activeSong} settings={settings} sectionStyles={sectionStyles} />}
-      {deferredPrintSongs && <SetlistPrintLayout songs={deferredPrintSongs} settings={{ ...settings, showChords: setlistChords }} sectionStyles={sectionStyles} />}
+      {activeSong && <PrintLayout song={activeSong} settings={settings} sectionStyles={printSectionStyles} />}
+      {deferredPrintSongs && <SetlistPrintLayout songs={deferredPrintSongs} settings={{ ...settings, showChords: setlistChords }} sectionStyles={printSectionStyles} />}
 
       {exportSetlistId && (() => {
         const folder = folders.find((f) => f.id === exportSetlistId);
@@ -4094,7 +4099,7 @@ export default function Home() {
           song={activeSong}
           onPrint={handlePrint}
           onClose={() => setExportOpen(false)}
-          buildPdf={() => import("@/lib/iosPrintPdf").then((m) => m.buildPrintPdf([activeSong], settings, sectionStyles))}
+          buildPdf={() => import("@/lib/iosPrintPdf").then((m) => m.buildPrintPdf([activeSong], settings, printSectionStyles))}
         />
       )}
 
