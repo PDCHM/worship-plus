@@ -694,8 +694,11 @@ export default function Home() {
   // iOS only: the setlist's .docx, built when the Export sheet opens so the
   // Word tap can hand it to the share sheet synchronously.
   const [stagedWord, setStagedWord] = useState<{ folderId: string; blob: Blob } | null>(null);
+  // iOS: the setlist's print-out as a PDF file, built when the Export sheet
+  // opens and delivered through the share sheet (window.print() doesn't fire
+  // there). See lib/iosPrintPdf.
+  const [stagedPdf, setStagedPdf] = useState<{ folderId: string; blob: Blob } | null>(null);
   const printTitleRef = useRef<string>("Setlist");
-  const setlistPrintedRef = useRef(false);
   // Android / desktop setlist print: the original flow — load the songs on tap,
   // mount them, then print (the effect below). Kept separate from the iOS
   // staging above so non-iOS print behaves exactly as it did before.
@@ -2015,16 +2018,13 @@ export default function Home() {
     });
   };
 
-  // Stage a setlist's charts for print when its Export sheet opens: hydrate
-  // every song and mount them in the (hidden) SetlistPrintLayout, ready for a
-  // synchronous print on tap.
-  // Readiness is printSongsFor === the open setlist, so stale charts from an
-  // earlier setlist are never printed.
-  const exportOpenRef = useRef<string | null>(null);
+  // iOS: stage a setlist's songs when its Export sheet opens — hydrate every
+  // song, then pre-build the Word file and the print PDF — so each action can
+  // deliver synchronously inside its tap.
+  // Readiness is keyed to the open setlist, so stale files from an earlier
+  // setlist are never delivered.
   useEffect(() => {
-    exportOpenRef.current = exportSetlistId;
     if (!exportSetlistId || !isIOS()) return;
-    setlistPrintedRef.current = false;
     let cancelled = false;
     void hydrateSetlistSongs(exportSetlistId).then((hydrated) => {
       if (cancelled) return;
@@ -2038,28 +2038,33 @@ export default function Home() {
           (blob) => { if (!cancelled) setStagedWord({ folderId: exportSetlistId, blob }); },
           (e) => logErr("setlist export: prebuild word", e as Error),
         );
+        void import("@/lib/iosPrintPdf")
+          .then((m) => m.buildPrintPdf(hydrated, settings, sectionStyles))
+          .then(
+            (blob) => { if (!cancelled) setStagedPdf({ folderId: exportSetlistId, blob }); },
+            (e) => { logErr("setlist export: prebuild pdf", e as Error); if (!cancelled) setPrintLoadFailed(exportSetlistId); },
+          );
       }
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportSetlistId, printLoadTry]);
 
-  const clearStagedPrint = () => { setPrintSongs(null); setPrintSongsFor(null); };
-  // Close the Export sheet. Charts of a print that was just started stay
-  // mounted (iOS print() returns before its print sheet has captured the
-  // page); afterprint / the fallback in printSetlist clears them.
   const closeSetlistExport = () => {
     setExportSetlistId(null);
     setPrintLoadFailed(null);
     setStagedWord(null);
-    if (!setlistPrintedRef.current) clearStagedPrint();
+    setStagedPdf(null);
+    setPrintSongs(null);
+    setPrintSongsFor(null);
   };
 
   // Print all charts in a setlist.
   // Android / desktop: the original flow — load the songs, mount them, and the
   // effect below opens the print dialog once they've rendered.
-  // iOS: MUST stay synchronous (no await / timer before window.print()) — it
-  // runs inside the Print tap, with the charts staged when the sheet opened.
+  // iOS: window.print() doesn't fire on real WebKit here, so the PDF built when
+  // the sheet opened is delivered through the share sheet instead — MUST stay
+  // synchronous (no await / timer) since it runs inside the tap.
   const printSetlist = (folderId: string): boolean | Promise<boolean> => {
     if (!isIOS()) {
       return hydrateSetlistSongs(folderId).then((hydrated) => {
@@ -2070,19 +2075,12 @@ export default function Home() {
         return true;
       });
     }
+    // iOS: hand over the PDF built when the sheet opened, through the share
+    // sheet (its Print action reaches a printer) — synchronously in this tap.
     if (printLoadFailed === folderId) { setPrintLoadFailed(null); setPrintLoadTry((n) => n + 1); return false; }
-    if (printSongsFor !== folderId || !printSongs) { showToast("Preparing charts…"); return false; }
-    if (printSongs.length === 0) { showToast("No songs to print"); return false; }
-    printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
-    setlistPrintedRef.current = true;
-    const clear = () => {
-      window.removeEventListener("afterprint", clear);
-      setlistPrintedRef.current = false;
-      if (!exportOpenRef.current) clearStagedPrint();
-    };
-    window.addEventListener("afterprint", clear);
-    window.setTimeout(clear, 60000);
-    triggerPrint(printTitleRef.current);
+    if (printSongsFor === folderId && printSongs?.length === 0) { showToast("No songs to print"); return false; }
+    if (stagedPdf?.folderId !== folderId) { showToast("Preparing charts…"); return false; }
+    downloadBlob(stagedPdf.blob, safeFilename(folders.find((f) => f.id === folderId)?.name || "Setlist") + ".pdf");
     return true;
   };
 
@@ -3985,7 +3983,6 @@ export default function Home() {
       {!editorMarkup && <BottomTabs view={view} onNavigate={navigateTo} onAdd={() => { setAddTargetFolderId(null); setAddSheetOpen(true); }} />}
 
       {activeSong && <PrintLayout song={activeSong} settings={settings} sectionStyles={sectionStyles} />}
-      {printSongs && <SetlistPrintLayout songs={printSongs} settings={settings} sectionStyles={sectionStyles} />}
       {deferredPrintSongs && <SetlistPrintLayout songs={deferredPrintSongs} settings={settings} sectionStyles={sectionStyles} />}
 
       {exportSetlistId && (() => {
@@ -3998,7 +3995,7 @@ export default function Home() {
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
             onRetryLoad={() => printSetlist(exportSetlistId)}
-            printReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null)}
+            printReady={!isIOS() || stagedPdf?.folderId === exportSetlistId || (printSongsFor === exportSetlistId && printSongs?.length === 0)}
             wordReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null && stagedWord?.folderId === exportSetlistId)}
             printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
@@ -4076,6 +4073,7 @@ export default function Home() {
           song={activeSong}
           onPrint={handlePrint}
           onClose={() => setExportOpen(false)}
+          buildPdf={() => import("@/lib/iosPrintPdf").then((m) => m.buildPrintPdf([activeSong], settings, sectionStyles))}
         />
       )}
 

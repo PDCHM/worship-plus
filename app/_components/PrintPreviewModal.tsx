@@ -1,8 +1,8 @@
 "use client";
 
 import { readableColor } from "@/lib/contrast";
-import { useEffect } from "react";
-import { isIOS } from "@/lib/deliverFile";
+import { useEffect, useMemo, useState } from "react";
+import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { ChordDiagramSheet, preloadChordData } from "@/app/_components/ChordDiagrams";
 import { uniqueChordSymbols } from "@/lib/chords/diagrams";
 import { CHORD_FONT_CLAMP, LYRIC_FONT_CLAMP, buildChordLine, capoChord, capoChords, chunkSectionsForColumns, playKey, getEffectiveStyle, getSectionColorKey, getSectionStyleKey, type SectionStyles, type Song, type Settings } from "@/lib/song";
@@ -60,6 +60,26 @@ export default function PrintPreviewModal({
   const isA4   = settings.printLayout !== "Letter";
   const ratio  = isA4 ? 297 / 210 : 11 / 8.5;
   const paperH = isLandscape ? Math.round(paperW / ratio) : Math.round(paperW * ratio);
+
+  // iOS: window.print() doesn't fire on real WebKit, so Print hands over a PDF
+  // file through the share sheet (its Print action reaches a printer). The PDF
+  // is built ahead of time — whenever the preview opens or its options change
+  // — so the tap can deliver it synchronously. Android / desktop never build it.
+  const ios = isIOS();
+  // A fresh token whenever the song or any print option changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pdfFor = useMemo(() => ({}), [song, settings, sectionStyles]);
+  const [pdf, setPdf] = useState<{ for: object; blob: Blob } | null>(null);
+  useEffect(() => {
+    if (!ios) return;
+    let cancelled = false;
+    void import("@/lib/iosPrintPdf")
+      .then((m) => m.buildPrintPdf([song], settings, sectionStyles))
+      .then((blob) => { if (!cancelled) setPdf({ for: pdfFor, blob }); }, () => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ios, pdfFor]);
+  const pdfReady = !ios || pdf?.for === pdfFor;
 
   const showChords = settings.showChords ?? true;
   const printDiagrams = settings.printChordDiagrams ?? false;
@@ -137,12 +157,10 @@ export default function PrintPreviewModal({
         </div>
         <button type="button"
           onClick={() => {
-            if (isIOS()) {
-              // iOS: print() FIRST and synchronously, inside this tap — iOS
-              // Safari / WebKit silently ignores print() after a timer or
-              // await. The preview is hidden from print by the print CSS, so it
-              // can close afterwards.
-              onPrint();
+            if (ios) {
+              // iOS: deliver the pre-built PDF synchronously, inside this tap.
+              if (!pdf || pdf.for !== pdfFor) return;
+              deliverFile(pdf.blob, `${(song.title.trim() || "Untitled Song").replace(/[\\/:*?"<>|]+/g, "-")}.pdf`);
               onClose();
             } else {
               // Android / desktop: the original order — close the preview,
@@ -151,13 +169,15 @@ export default function PrintPreviewModal({
               setTimeout(onPrint, 80);
             }
           }}
+          disabled={!pdfReady}
+          style={pdfReady ? undefined : { opacity: 0.6 }}
           className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-[#735fee] text-white hover:bg-[#6650e6] flex items-center justify-center gap-2 transition-colors shadow-sm shadow-violet-500/20">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"/>
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
             <rect x="6" y="14" width="12" height="8"/>
           </svg>
-          Print Now
+          {pdfReady ? "Print Now" : "Preparing…"}
         </button>
       </div>
     </div>

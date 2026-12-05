@@ -272,9 +272,16 @@ const OTHER_FORMATS: { ext: "sbp" | "chopro" | "onsong"; label: string }[] = [
 
 /* ─── Modal ──────────────────────────────────────────────────────────────── */
 
-type Props = { song: Song; onPrint: () => void; onClose: () => void };
+type Props = {
+  song: Song;
+  onPrint: () => void;
+  onClose: () => void;
+  /** iOS only: builds the print-out as a PDF (delivered via the share sheet,
+   *  since window.print() doesn't fire on real iOS WebKit). */
+  buildPdf?: () => Promise<Blob>;
+};
 
-export default function ExportModal({ song, onPrint, onClose }: Props) {
+export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [othersOpen, setOthersOpen] = useState(false);
   // iOS: the .docx is built as the sheet opens, so the Word tap hands it to
@@ -288,6 +295,16 @@ export default function ExportModal({ song, onPrint, onClose }: Props) {
     return () => { cancelled = true; };
   }, [ios, song]);
 
+  // iOS: pre-build the PDF too, so the PDF row delivers it inside the tap.
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  useEffect(() => {
+    if (!ios || !buildPdf) return;
+    let cancelled = false;
+    void buildPdf().then((b) => { if (!cancelled) setPdfBlob(b); }, () => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ios, song]);
+
   // On iOS every action runs SYNCHRONOUSLY in the tap — nothing awaited before
   // the file is delivered / print() is called (iOS Safari drops them otherwise).
   const handle = async (id: Format) => {
@@ -296,7 +313,11 @@ export default function ExportModal({ song, onPrint, onClose }: Props) {
     if (id === "worship") { doWorshipPlus(song);  onClose(); return; }
     // PDF: iOS needs print() inside this tap; Android / desktop keep the
     // original close-then-print order.
-    if (id === "pdf")     { if (ios) { onPrint(); onClose(); } else { onClose(); setTimeout(onPrint, 80); } return; }
+    if (id === "pdf") {
+      if (!ios) { onClose(); setTimeout(onPrint, 80); return; }
+      if (!pdfBlob) return;   // still building (row shows a spinner)
+      deliverFile(pdfBlob, `${safeFilename(song.title)}.pdf`); onClose(); return;
+    }
     if (id === "word") {
       if (wordBlob) { deliverWord(song, wordBlob); onClose(); return; }
       if (ios) return;   // still building (row shows a spinner)
@@ -335,7 +356,7 @@ export default function ExportModal({ song, onPrint, onClose }: Props) {
               </div>
               {group.ids.map((id) => {
                 const f = FORMATS[id];
-                const isLoading = loading === f.id || (ios && f.id === "word" && !wordBlob);
+                const isLoading = loading === f.id || (ios && f.id === "word" && !wordBlob) || (ios && f.id === "pdf" && !pdfBlob);
                 return (
                   <button
                     key={f.id}
