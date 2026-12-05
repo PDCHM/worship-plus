@@ -288,13 +288,15 @@ export default function ExportModal({ song, onPrint, onClose }: Props) {
     return () => { cancelled = true; };
   }, [ios, song]);
 
-  // Every action runs SYNCHRONOUSLY in the tap — nothing awaited before the
-  // file is delivered / print() is called (iOS Safari drops them otherwise).
+  // On iOS every action runs SYNCHRONOUSLY in the tap — nothing awaited before
+  // the file is delivered / print() is called (iOS Safari drops them otherwise).
   const handle = async (id: Format) => {
     if (loading) return;
     if (id === "text")    { doText(song);        onClose(); return; }
     if (id === "worship") { doWorshipPlus(song);  onClose(); return; }
-    if (id === "pdf")     { onPrint(); onClose(); return; }
+    // PDF: iOS needs print() inside this tap; Android / desktop keep the
+    // original close-then-print order.
+    if (id === "pdf")     { if (ios) { onPrint(); onClose(); } else { onClose(); setTimeout(onPrint, 80); } return; }
     if (id === "word") {
       if (wordBlob) { deliverWord(song, wordBlob); onClose(); return; }
       if (ios) return;   // still building (row shows a spinner)

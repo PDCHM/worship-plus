@@ -197,8 +197,10 @@ export function SongSheet({ song, settings, sectionStyles }: Props) {
                 // Only the LAST chunk of a section carries the gap, so chunks that
                 // land in the same column stack as the one section they came from.
                 marginBottom: block.last ? "1.1em" : 0,
-                // No overflow:hidden — it can make the block monolithic for
-                // fragmentation. Lines are pre-wrapped to the column width above.
+                // Clip sideways overflow (lines are pre-wrapped to the column
+                // width above) WITHOUT overflow:hidden, which some engines treat
+                // as unbreakable — the section must be able to split across pages.
+                overflowX: "clip",
                 minWidth: 0,
                 wordBreak: "break-word",
               } as React.CSSProperties}

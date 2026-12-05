@@ -171,6 +171,15 @@ html.wp-launch .wp-splash { background: #020617; }
 }
 
 @media print {
+  /* Paginate as plain blocks: <body> is a full-height flex column on screen,
+     and some (older) print engines won't split a flex item or a
+     height-/overflow-constrained root across pages. */
+  html, body {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
   body > *:not(#wp-print-root) {
     display: none !important;
   }

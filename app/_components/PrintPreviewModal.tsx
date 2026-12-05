@@ -2,6 +2,7 @@
 
 import { readableColor } from "@/lib/contrast";
 import { useEffect } from "react";
+import { isIOS } from "@/lib/deliverFile";
 import { ChordDiagramSheet, preloadChordData } from "@/app/_components/ChordDiagrams";
 import { uniqueChordSymbols } from "@/lib/chords/diagrams";
 import { CHORD_FONT_CLAMP, LYRIC_FONT_CLAMP, buildChordLine, capoChord, capoChords, chunkSectionsForColumns, playKey, getEffectiveStyle, getSectionColorKey, getSectionStyleKey, type SectionStyles, type Song, type Settings } from "@/lib/song";
@@ -136,12 +137,19 @@ export default function PrintPreviewModal({
         </div>
         <button type="button"
           onClick={() => {
-            // print() FIRST and synchronously, inside this tap — iOS Safari /
-            // WebKit silently ignores print() after a timer or await. The
-            // preview is hidden from print by the print CSS, so it can close
-            // afterwards.
-            onPrint();
-            onClose();
+            if (isIOS()) {
+              // iOS: print() FIRST and synchronously, inside this tap — iOS
+              // Safari / WebKit silently ignores print() after a timer or
+              // await. The preview is hidden from print by the print CSS, so it
+              // can close afterwards.
+              onPrint();
+              onClose();
+            } else {
+              // Android / desktop: the original order — close the preview,
+              // then open the browser's print dialog.
+              onClose();
+              setTimeout(onPrint, 80);
+            }
           }}
           className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-[#735fee] text-white hover:bg-[#6650e6] flex items-center justify-center gap-2 transition-colors shadow-sm shadow-violet-500/20">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">

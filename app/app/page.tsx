@@ -696,6 +696,10 @@ export default function Home() {
   const [stagedWord, setStagedWord] = useState<{ folderId: string; blob: Blob } | null>(null);
   const printTitleRef = useRef<string>("Setlist");
   const setlistPrintedRef = useRef(false);
+  // Android / desktop setlist print: the original flow — load the songs on tap,
+  // mount them, then print (the effect below). Kept separate from the iOS
+  // staging above so non-iOS print behaves exactly as it did before.
+  const [deferredPrintSongs, setDeferredPrintSongs] = useState<Song[] | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   // Team whose members sheet is open over the current screen (setlist → team
@@ -1864,12 +1868,26 @@ export default function Home() {
     return printSongs;
   };
 
-  // Export a whole setlist as a single .worship bundle. Synchronous (iOS).
-  const exportSetlistBundle = (folderId: string): boolean => {
+  // iOS: the setlist's songs were staged when the Export sheet opened, so the
+  // file is delivered synchronously inside the tap. Android / desktop: loaded
+  // on tap, as before (downloads there don't need the tap's gesture).
+  const setlistSongsFor = (folderId: string, run: (songs: Song[]) => boolean | Promise<boolean>): boolean | Promise<boolean> => {
+    if (isIOS()) {
+      const staged = stagedSetlistSongs(folderId);
+      return staged ? run(staged) : false;
+    }
+    return hydrateSetlistSongs(folderId).then((hydrated) => {
+      if (!hydrated) return false;
+      if (hydrated.length === 0) { showToast("No songs to export"); return false; }
+      return run(hydrated);
+    });
+  };
+
+  // Export a whole setlist as a single .worship bundle.
+  const exportSetlistBundle = (folderId: string): boolean | Promise<boolean> => {
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return false;
-    const hydrated = stagedSetlistSongs(folderId);
-    if (!hydrated) return false;
+    return setlistSongsFor(folderId, (hydrated) => {
     const payload = JSON.stringify(
       {
         type: "worship-setlist-bundle",
@@ -1882,6 +1900,7 @@ export default function Home() {
     downloadBlob(new Blob([payload], { type: "application/json" }), safeFilename(folder.name) + ".worship");
     showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
     return true;
+    });
   };
 
   // Export a plain-text song list (titles, artists, keys) — no song content,
@@ -1981,16 +2000,19 @@ export default function Home() {
   const exportSetlistWord = (folderId: string): boolean | Promise<boolean> => {
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return false;
-    const hydrated = stagedSetlistSongs(folderId);
-    if (!hydrated) return false;
-    const done = (blob: Blob) => {
-      downloadBlob(blob, safeFilename(folder.name) + ".docx");
-      showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
-      return true;
-    };
-    if (stagedWord?.folderId === folderId) return done(stagedWord.blob);
-    if (isIOS()) { showToast("Preparing Word file…"); return false; }
-    return buildSetlistWord(folder, hydrated).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
+    return setlistSongsFor(folderId, (hydrated) => {
+      const done = (blob: Blob) => {
+        downloadBlob(blob, safeFilename(folder.name) + ".docx");
+        showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
+        return true;
+      };
+      if (isIOS()) {
+        if (stagedWord?.folderId === folderId) return done(stagedWord.blob);
+        showToast("Preparing Word file…");
+        return false;
+      }
+      return buildSetlistWord(folder, hydrated).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
+    });
   };
 
   // Stage a setlist's charts for print when its Export sheet opens: hydrate
@@ -2001,7 +2023,7 @@ export default function Home() {
   const exportOpenRef = useRef<string | null>(null);
   useEffect(() => {
     exportOpenRef.current = exportSetlistId;
-    if (!exportSetlistId) return;
+    if (!exportSetlistId || !isIOS()) return;
     setlistPrintedRef.current = false;
     let cancelled = false;
     void hydrateSetlistSongs(exportSetlistId).then((hydrated) => {
@@ -2011,7 +2033,7 @@ export default function Home() {
       setPrintSongs(hydrated);
       setPrintSongsFor(exportSetlistId);
       const folder = folders.find((f) => f.id === exportSetlistId);
-      if (isIOS() && folder && hydrated.length > 0) {
+      if (folder && hydrated.length > 0) {
         void buildSetlistWord(folder, hydrated).then(
           (blob) => { if (!cancelled) setStagedWord({ folderId: exportSetlistId, blob }); },
           (e) => logErr("setlist export: prebuild word", e as Error),
@@ -2033,9 +2055,21 @@ export default function Home() {
     if (!setlistPrintedRef.current) clearStagedPrint();
   };
 
-  // Print all charts in a setlist. MUST stay synchronous (no await / timer
-  // before window.print()) — it runs inside the Print tap.
-  const printSetlist = (folderId: string): boolean => {
+  // Print all charts in a setlist.
+  // Android / desktop: the original flow — load the songs, mount them, and the
+  // effect below opens the print dialog once they've rendered.
+  // iOS: MUST stay synchronous (no await / timer before window.print()) — it
+  // runs inside the Print tap, with the charts staged when the sheet opened.
+  const printSetlist = (folderId: string): boolean | Promise<boolean> => {
+    if (!isIOS()) {
+      return hydrateSetlistSongs(folderId).then((hydrated) => {
+        if (!hydrated) return false;
+        if (hydrated.length === 0) { showToast("No songs to print"); return false; }
+        printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
+        setDeferredPrintSongs(hydrated);
+        return true;
+      });
+    }
     if (printLoadFailed === folderId) { setPrintLoadFailed(null); setPrintLoadTry((n) => n + 1); return false; }
     if (printSongsFor !== folderId || !printSongs) { showToast("Preparing charts…"); return false; }
     if (printSongs.length === 0) { showToast("No songs to print"); return false; }
@@ -2051,6 +2085,22 @@ export default function Home() {
     triggerPrint(printTitleRef.current);
     return true;
   };
+
+  // Android / desktop: once the setlist's charts have mounted, open the print
+  // dialog; clear them when it's dismissed (afterprint), with a fallback.
+  useEffect(() => {
+    if (!deferredPrintSongs) return;
+    const start = window.setTimeout(() => triggerPrint(printTitleRef.current), 120);
+    const clear = () => setDeferredPrintSongs(null);
+    window.addEventListener("afterprint", clear);
+    const fallback = window.setTimeout(clear, 60000);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(fallback);
+      window.removeEventListener("afterprint", clear);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredPrintSongs]);
 
   // Hydrate the song under the editor; load a setlist's songs when it opens.
   useEffect(() => {
@@ -2992,13 +3042,14 @@ export default function Home() {
     document.title = docTitle || "Worship+";
     const restore = () => { document.title = prevTitle; window.removeEventListener("afterprint", restore); };
     window.addEventListener("afterprint", restore);
-    // Called synchronously from the Print tap (see printSetlist / the preview's
-    // Print button): iOS Safari only honours print() inside a user gesture.
+    // On iOS this is called synchronously from the Print tap (see printSetlist /
+    // the preview's Print button): iOS Safari only honours print() inside a
+    // user gesture.
     window.print();
-    // Fallback restore for browsers that don't reliably fire afterprint. Long
-    // enough that iOS (whose print() returns while its print sheet is still
-    // open) keeps the song / setlist name for "Save to Files".
-    setTimeout(restore, 60000);
+    // Fallback restore for browsers that don't reliably fire afterprint. On iOS
+    // print() returns while its print sheet is still open, so wait long enough
+    // to keep the song / setlist name for "Save to Files".
+    setTimeout(restore, isIOS() ? 60000 : 1000);
   };
 
   const handlePrint = () => {
@@ -3935,6 +3986,7 @@ export default function Home() {
 
       {activeSong && <PrintLayout song={activeSong} settings={settings} sectionStyles={sectionStyles} />}
       {printSongs && <SetlistPrintLayout songs={printSongs} settings={settings} sectionStyles={sectionStyles} />}
+      {deferredPrintSongs && <SetlistPrintLayout songs={deferredPrintSongs} settings={settings} sectionStyles={sectionStyles} />}
 
       {exportSetlistId && (() => {
         const folder = folders.find((f) => f.id === exportSetlistId);
@@ -3946,8 +3998,8 @@ export default function Home() {
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
             onRetryLoad={() => printSetlist(exportSetlistId)}
-            printReady={printSongsFor === exportSetlistId && printSongs != null}
-            wordReady={printSongsFor === exportSetlistId && printSongs != null && (!isIOS() || stagedWord?.folderId === exportSetlistId)}
+            printReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null)}
+            wordReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null && stagedWord?.folderId === exportSetlistId)}
             printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}

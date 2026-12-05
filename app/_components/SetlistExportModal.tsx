@@ -92,14 +92,15 @@ const GROUPS: { label: string; ids: Action[] }[] = [
 type Props = {
   setlistName: string;
   songCount: number;
-  // Every handler runs SYNCHRONOUSLY in the tap and returns whether it
-  // delivered (false = nothing happened, keep the sheet open). Word may return
-  // a promise on Android / desktop, where it's built on demand.
-  onExportBundle: () => boolean;
-  onExportPdf: () => boolean;
+  // Every handler is called FIRST in the tap and returns whether it delivered
+  // (false = nothing happened, keep the sheet open). On iOS they finish
+  // synchronously (true/false); on Android / desktop they may load the songs
+  // first and return a promise (the original flow).
+  onExportBundle: () => boolean | Promise<boolean>;
+  onExportPdf: () => boolean | Promise<boolean>;
   onExportWord: () => boolean | Promise<boolean>;
   onExportSongList: () => boolean;
-  onPrintAll: () => boolean;
+  onPrintAll: () => boolean | Promise<boolean>;
   /** The setlist's songs are loaded (staged when the sheet opened). */
   printReady?: boolean;
   /** The Word file can be delivered now (on iOS it's pre-built on open). */
