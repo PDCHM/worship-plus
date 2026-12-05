@@ -16,7 +16,11 @@
 
 import { readableColor } from "@/lib/contrast";
 import {
-  buildChordLine, capoChords, displayWidth, getEffectiveStyle, getSectionColorKey, getSectionStyleKey,
+  loadGuitarDb, loadTonal, guitarShapeFrom, pianoVoicingFrom, pitchClass, uniqueChordSymbols,
+  type GuitarShape, type PianoVoicing,
+} from "@/lib/chords/diagrams";
+import {
+  buildChordLine, capoChord, capoChords, displayWidth, getEffectiveStyle, getSectionColorKey, getSectionStyleKey,
   playKey, printColumnChars, wrapChordLinePairs,
   type SectionStyles, type Settings, type Song,
 } from "@/lib/song";
@@ -52,6 +56,9 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
   const fs = settings.fontSize ?? 17;
   const cols = Math.max(1, Math.min(3, settings.printColumns ?? 1));
   const showChords = settings.showChords ?? true;
+  const showDiagrams = showChords && (settings.printChordDiagrams ?? false);
+  const instrument = sectionStyles.prefs?.chordDiagramInstrument ?? "guitar";
+  const [guitarDb, tonal] = showDiagrams ? await Promise.all([loadGuitarDb(), loadTonal()]) : [null, null];
   const sans = FONT_CSS[settings.fontFamily ?? "system"] ?? FONT_CSS.system;
   const colorMap = settings.darkMode ? settings.sectionColorsDark : settings.sectionColorsLight;
 
@@ -209,6 +216,52 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
     });
     let top = MARGIN + headerBodyH + fs * 0.5 + 2 + fs;
 
+    // ── Chord diagrams (Diagrams toggle) — full width above the sections,
+    //    exactly like the print layout's ChordDiagramSheet. ──
+    if (showDiagrams) {
+      const symbols = uniqueChordSymbols(song.sections.flatMap((sec) =>
+        sec.lines.flatMap((ln) => ln.chords.map((ch) => capoChord(ch.chord, song.key, song.capo)))));
+      const cards = symbols.flatMap((sym) => {
+        const g = instrument === "guitar" && guitarDb ? guitarShapeFrom(guitarDb, sym) : null;
+        const p = instrument === "piano" && tonal ? pianoVoicingFrom(tonal, sym) : null;
+        return g || p ? [{ sym, g, p }] : [];
+      });
+      if (cards.length) {
+        const headFs = fs * 0.8, nameFs = fs * 0.78;
+        const dw = instrument === "guitar" ? 46 : 62, dh = instrument === "guitar" ? 56 : 40;
+        const nameH = nameFs * 1.1;
+        const cardH = nameH + dh;
+        ctx.font = `700 ${nameFs}px ${sans}`;
+        const sized = cards.map((cd) => ({ ...cd, w: Math.max(dw, ctx.measureText(cd.sym).width) }));
+        const headH = headFs * 1.5 + headFs * 0.25;
+        const placed: { cd: (typeof sized)[number]; x: number; y: number }[] = [];
+        let cx = 0, cy = headH;
+        for (const cd of sized) {
+          if (cx > 0 && cx + cd.w > contentW) { cx = 0; cy += cardH + 4; }
+          placed.push({ cd, x: cx, y: cy });
+          cx += cd.w + 8;
+        }
+        const y0 = top;
+        const label = `Chords · ${instrument === "guitar" ? "Guitar" : "Piano"}`;
+        page.push((c) => {
+          c.fillStyle = "#444";
+          c.font = `700 ${headFs}px ${sans}`;
+          c.fillText(label, MARGIN, y0 + headFs * 0.75);
+          for (const { cd, x, y } of placed) {
+            const cxm = MARGIN + x + cd.w / 2;
+            c.fillStyle = "#000";
+            c.font = `700 ${nameFs}px ${sans}`;
+            c.textAlign = "center";
+            c.fillText(cd.sym, cxm, y0 + y + nameH / 2);
+            c.textAlign = "left";
+            if (cd.g) drawGuitar(c, cd.g, cxm - dw / 2, y0 + y + nameH);
+            else if (cd.p) drawPiano(c, cd.p, cxm - dw / 2, y0 + y + nameH);
+          }
+        });
+        top += cy + cardH + 12;
+      }
+    }
+
     // ── Sections, page by page ──
     const units = sectionUnits(song);
     let si = 0, bi = 0;
@@ -251,6 +304,74 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
   }
   canvas.width = canvas.height = 0;                // release the bitmap (iOS canvas memory)
   return pdfFromJpegs(jpegs, Math.round(pageW * SCALE), Math.round(pageH * SCALE), pageW * 0.75, pageH * 0.75);
+}
+
+// Canvas twins of ChordDiagrams' GuitarDiagram / PianoDiagram (light theme).
+function drawGuitar(c: Ctx, shape: GuitarShape, ox: number, oy: number) {
+  const STRINGS = 6, FRETS = 4, W = 46, H = 56, padX = 5, padTop = 12;
+  const stepX = (W - padX * 2) / (STRINGS - 1);
+  const stepY = (H - padTop - 6) / FRETS;
+  const x = (s: number) => ox + padX + s * stepX;
+  const y = (f: number) => oy + padTop + f * stepY;
+  if (shape.baseFret === 1) {
+    c.fillStyle = "#64748b";
+    roundRect(c, ox + padX, oy + padTop - 2, W - padX * 2, 2.4, 1); c.fill();
+  } else {
+    c.fillStyle = "#94a3b8";
+    c.font = `7px ui-sans-serif, system-ui, sans-serif`;
+    c.textAlign = "right";
+    c.fillText(String(shape.baseFret), ox + padX - 3, oy + padTop + stepY * 0.72 - 2.5);
+    c.textAlign = "left";
+  }
+  c.strokeStyle = "#cbd5e1"; c.lineWidth = 0.7;
+  c.beginPath();
+  for (let f = 0; f <= FRETS; f++) { c.moveTo(ox + padX, y(f)); c.lineTo(ox + W - padX, y(f)); }
+  for (let s = 0; s < STRINGS; s++) { c.moveTo(x(s), oy + padTop); c.lineTo(x(s), y(FRETS)); }
+  c.stroke();
+  c.fillStyle = "#b7a7ff";
+  for (const rel of shape.barres ?? []) {
+    if (rel < 1 || rel > FRETS) continue;
+    const held = shape.frets.map((fr, i) => ({ fr, i })).filter((o) => o.fr === rel).map((o) => o.i);
+    if (held.length < 2) continue;
+    const from = Math.min(...held), to = Math.max(...held);
+    roundRect(c, x(from), y(rel - 1) + stepY / 2 - 2.6, x(to) - x(from), 5.2, 2.6); c.fill();
+  }
+  shape.frets.forEach((fr, s) => {
+    if (fr === -1) {
+      c.strokeStyle = "#94a3b8"; c.lineWidth = 1.1;
+      c.beginPath();
+      c.moveTo(x(s) - 2.2, oy + padTop - 8); c.lineTo(x(s) + 2.2, oy + padTop - 3.6);
+      c.moveTo(x(s) + 2.2, oy + padTop - 8); c.lineTo(x(s) - 2.2, oy + padTop - 3.6);
+      c.stroke();
+    } else if (fr === 0) {
+      c.strokeStyle = "#94a3b8"; c.lineWidth = 1.1;
+      c.beginPath(); c.arc(x(s), oy + padTop - 5.6, 2, 0, Math.PI * 2); c.stroke();
+    } else if (fr >= 1 && fr <= FRETS) {
+      c.fillStyle = "#b7a7ff";
+      c.beginPath(); c.arc(x(s), y(fr - 1) + stepY / 2, 3.1, 0, Math.PI * 2); c.fill();
+    }
+  });
+}
+
+function drawPiano(c: Ctx, voicing: PianoVoicing, ox: number, oy: number) {
+  const W = 62, H = 40;
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  const BLACK = [{ pc: 1, after: 0 }, { pc: 3, after: 1 }, { pc: 6, after: 3 }, { pc: 8, after: 4 }, { pc: 10, after: 5 }];
+  const on = new Set(voicing.notes.map(pitchClass).filter((n): n is number => n !== null));
+  const bassPc = voicing.bass ? pitchClass(voicing.bass) : null;
+  const ww = W / WHITE.length, bw = ww * 0.58, bh = H * 0.6;
+  const fill = (pc: number, black: boolean) =>
+    bassPc === pc ? "#fbbf24" : on.has(pc) ? "#b7a7ff" : black ? "#111111" : "#ffffff";
+  WHITE.forEach((pc, i) => {
+    const pressed = on.has(pc) && bassPc !== pc;
+    roundRect(c, ox + i * ww, oy, ww - 0.6, H, 1.5);
+    c.fillStyle = fill(pc, false); c.fill();
+    c.strokeStyle = pressed ? "#6a55ec" : "#cbd5e1"; c.lineWidth = pressed ? 1 : 0.6; c.stroke();
+  });
+  for (const { pc, after } of BLACK) {
+    roundRect(c, ox + (after + 1) * ww - bw / 2 - 0.3, oy, bw, bh, 1.2);
+    c.fillStyle = fill(pc, true); c.fill();
+  }
 }
 
 function roundRect(c: Ctx, x: number, y: number, w: number, h: number, r: number) {

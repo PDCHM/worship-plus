@@ -43,6 +43,7 @@ import { docxChordLine, docxMonoFont } from "@/lib/docxChords";
 import PrintLayout from "@/app/_components/PrintLayout";
 import SetlistPrintLayout from "@/app/_components/SetlistPrintLayout";
 import SetlistExportModal from "@/app/_components/SetlistExportModal";
+import PrintPreviewModal from "@/app/_components/PrintPreviewModal";
 import * as PV from "@/lib/privateVersions";
 import type { SetlistOverride } from "@/lib/privateVersions";
 import {
@@ -694,13 +695,13 @@ export default function Home() {
   const [printLoadTry, setPrintLoadTry] = useState(0);
   // iOS only: the setlist's .docx, built when the Export sheet opens so the
   // Word tap can hand it to the share sheet synchronously.
-  const [stagedWord, setStagedWord] = useState<{ folderId: string; chords: boolean; blob: Blob } | null>(null);
-  // iOS: the setlist's print-out as a PDF file, built when the Export sheet
-  // opens and delivered through the share sheet (window.print() doesn't fire
-  // there). See lib/iosPrintPdf.
-  const [stagedPdf, setStagedPdf] = useState<{ folderId: string; chords: boolean; blob: Blob } | null>(null);
-  // Setlist Export sheet's Chords toggle (default on, remembered): whether the
-  // chart exports — Print / Save PDF and Word — include chords.
+  const [stagedWord, setStagedWord] = useState<{ folderId: string; blob: Blob } | null>(null);
+  // Setlist print preview (Export sheet → Print / Save PDF): every song of the
+  // setlist, each on its own page. On iPhone its Print builds a PDF for the
+  // share sheet; on Android / desktop it opens the print dialog.
+  const [setlistPreview, setSetlistPreview] = useState<{ name: string; songs: Song[] } | null>(null);
+  // Setlist print preview's Chords toggle (default on, remembered): whether the
+  // printed / PDF charts include chords. Word always includes chords.
   const [setlistChords, setSetlistChordsState] = useState<boolean>(() => {
     try { return typeof window === "undefined" || localStorage.getItem(SETLIST_CHORDS_KEY) !== "0"; } catch { return true; }
   });
@@ -2025,11 +2026,11 @@ export default function Home() {
         return true;
       };
       if (isIOS()) {
-        if (stagedWord?.folderId === folderId && stagedWord.chords === setlistChords) return done(stagedWord.blob);
+        if (stagedWord?.folderId === folderId) return done(stagedWord.blob);
         showToast("Preparing Word file…");
         return false;
       }
-      return buildSetlistWord(folder, hydrated, setlistChords).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
+      return buildSetlistWord(folder, hydrated).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
     });
   };
 
@@ -2052,60 +2053,43 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportSetlistId, printLoadTry]);
 
-  // iOS: (re)build the Word file and print PDF for the staged songs — again
-  // whenever the Chords toggle changes. Each is keyed to setlist + chords.
+  // iOS: build the Word file (always with chords) for the staged songs, keyed
+  // to the setlist. The print PDF is built by the print preview itself.
   useEffect(() => {
     if (!exportSetlistId || !isIOS() || printSongsFor !== exportSetlistId || !printSongs?.length) return;
     const folder = folders.find((f) => f.id === exportSetlistId);
     if (!folder) return;
     let cancelled = false;
-    const folderId = exportSetlistId, chords = setlistChords, songs = printSongs;
-    void buildSetlistWord(folder, songs, chords).then(
-      (blob) => { if (!cancelled) setStagedWord({ folderId, chords, blob }); },
+    const folderId = exportSetlistId, songs = printSongs;
+    void buildSetlistWord(folder, songs).then(
+      (blob) => { if (!cancelled) setStagedWord({ folderId, blob }); },
       (e) => logErr("setlist export: prebuild word", e as Error),
     );
-    void import("@/lib/iosPrintPdf")
-      .then((m) => m.buildPrintPdf(songs, { ...settings, showChords: chords }, sectionStyles))
-      .then(
-        (blob) => { if (!cancelled) setStagedPdf({ folderId, chords, blob }); },
-        (e) => { logErr("setlist export: prebuild pdf", e as Error); if (!cancelled) setPrintLoadFailed(folderId); },
-      );
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exportSetlistId, printSongsFor, printSongs, setlistChords]);
+  }, [exportSetlistId, printSongsFor, printSongs]);
 
   const closeSetlistExport = () => {
     setExportSetlistId(null);
     setPrintLoadFailed(null);
     setStagedWord(null);
-    setStagedPdf(null);
     setPrintSongs(null);
     setPrintSongsFor(null);
   };
 
-  // Print all charts in a setlist.
-  // Android / desktop: the original flow — load the songs, mount them, and the
-  // effect below opens the print dialog once they've rendered.
-  // iOS: window.print() doesn't fire on real WebKit here, so the PDF built when
-  // the sheet opened is delivered through the share sheet instead — MUST stay
-  // synchronous (no await / timer) since it runs inside the tap.
+  // Print all charts in a setlist: open the setlist print preview with every
+  // song (staged ones on iOS, loaded now otherwise). The preview's Print does
+  // the output — print dialog on Android / desktop, PDF share sheet on iOS.
   const printSetlist = (folderId: string): boolean | Promise<boolean> => {
-    if (!isIOS()) {
-      return hydrateSetlistSongs(folderId).then((hydrated) => {
-        if (!hydrated) return false;
-        if (hydrated.length === 0) { showToast("No songs to print"); return false; }
-        printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
-        setDeferredPrintSongs(hydrated);
-        return true;
-      });
-    }
-    // iOS: hand over the PDF built when the sheet opened, through the share
-    // sheet (its Print action reaches a printer) — synchronously in this tap.
-    if (printLoadFailed === folderId) { setPrintLoadFailed(null); setPrintLoadTry((n) => n + 1); return false; }
-    if (printSongsFor === folderId && printSongs?.length === 0) { showToast("No songs to print"); return false; }
-    if (stagedPdf?.folderId !== folderId || stagedPdf.chords !== setlistChords) { showToast("Preparing charts…"); return false; }
-    downloadBlob(stagedPdf.blob, safeFilename(folders.find((f) => f.id === folderId)?.name || "Setlist") + ".pdf");
-    return true;
+    const name = folders.find((f) => f.id === folderId)?.name || "Setlist";
+    const open = (songs: Song[]) => {
+      if (songs.length === 0) { showToast("No songs to print"); return false; }
+      setSetlistPreview({ name, songs });
+      return true;
+    };
+    if (isIOS() && printSongsFor === folderId && printSongs) return open(printSongs);
+    if (printLoadFailed === folderId) { setPrintLoadFailed(null); if (isIOS()) setPrintLoadTry((n) => n + 1); }
+    return hydrateSetlistSongs(folderId).then((hydrated) => (hydrated ? open(hydrated) : false));
   };
 
   // Android / desktop: once the setlist's charts have mounted, open the print
@@ -4019,10 +4003,7 @@ export default function Home() {
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
             onRetryLoad={() => printSetlist(exportSetlistId)}
-            printReady={!isIOS() || (stagedPdf?.folderId === exportSetlistId && stagedPdf.chords === setlistChords) || (printSongsFor === exportSetlistId && printSongs?.length === 0)}
-            wordReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null && stagedWord?.folderId === exportSetlistId && stagedWord.chords === setlistChords)}
-            chords={setlistChords}
-            onChordsChange={setSetlistChords}
+            wordReady={!isIOS() || (printSongsFor === exportSetlistId && printSongs != null && stagedWord?.folderId === exportSetlistId)}
             printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
@@ -4031,6 +4012,21 @@ export default function Home() {
           />
         );
       })()}
+
+      {setlistPreview && (
+        <PrintPreviewModal
+          songs={setlistPreview.songs}
+          subtitle={`${setlistPreview.name} · ${setlistPreview.songs.length} ${setlistPreview.songs.length === 1 ? "song" : "songs"}`}
+          fileName={setlistPreview.name}
+          settings={settings}
+          sectionStyles={sectionStyles}
+          onSettingsChange={setSettings}
+          chords={setlistChords}
+          onChordsChange={setSetlistChords}
+          onPrint={() => { printTitleRef.current = setlistPreview.name; setDeferredPrintSongs(setlistPreview.songs); }}
+          onClose={() => setSetlistPreview(null)}
+        />
+      )}
 
       <PasteSongModal
         open={pasteOpen}
