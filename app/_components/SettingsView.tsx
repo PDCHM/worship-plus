@@ -1,6 +1,5 @@
 "use client";
 
-import { deliverFile } from "@/lib/deliverFile";
 import { FREE_MODEL } from "@/lib/flags";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -177,25 +176,6 @@ export default function SettingsView({ settings, onChange, plan, onUpgrade, full
             ))}
           </div>
         </Row>
-        <Row label="Setlist songs" hint="Compact fits several songs per page">
-          <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 seg-group">
-            {([false, true] as const).map((pack) => (
-              <button
-                key={String(pack)}
-                type="button"
-                aria-pressed={(settings.printPackSongs ?? false) === pack}
-                onClick={() => update({ printPackSongs: pack })}
-                className={`h-10 px-4 text-sm font-medium transition-colors ${
-                  (settings.printPackSongs ?? false) === pack
-                    ? "bg-[#efe9fe] text-[#6350ef] ring-1 ring-inset ring-[#e0d6fb] dark:bg-[#2a2440] dark:text-[#b3a3ff] dark:ring-[#3a3358]"
-                    : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                }`}
-              >
-                {pack ? "Compact" : "New page each"}
-              </button>
-            ))}
-          </div>
-        </Row>
       </Section>
 
       {/* ── Account ── */}
@@ -365,10 +345,14 @@ function AccountSection({ fullName, onSaveName }: { fullName: string | null; onS
         return;
       }
       const blob = await res.blob();
-      // Fetched first, so no tap gesture is left for the iOS share sheet;
-      // deliverFile then falls back to a download (revoked after a delay, which
-      // WebKit needs — an instant revoke could abort it).
-      deliverFile(blob, `worship-plus-export-${new Date().toISOString().slice(0, 10)}.json`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `worship-plus-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     } catch {
       setExportError("Could not build your export. Check your connection.");
     } finally {

@@ -38,7 +38,6 @@ import ErrorBoundary from "@/app/_components/ErrorBoundary";
 import { type SongLink } from "@/app/_components/SongReferences";
 import FoldersView, { AddSongsModal, type Folder, type FolderSong, type SetlistEvent } from "@/app/_components/FoldersView";
 import GroupsView, { TeamMembersSheet, type Group, type GroupMember, type GroupSong, type MemberRole } from "@/app/_components/GroupsView";
-import { deliverFile, isIOS } from "@/lib/deliverFile";
 import PrintLayout from "@/app/_components/PrintLayout";
 import SetlistPrintLayout from "@/app/_components/SetlistPrintLayout";
 import SetlistExportModal from "@/app/_components/SetlistExportModal";
@@ -144,9 +143,13 @@ function safeFilename(title: string): string {
   return cleaned || "Setlist";
 }
 
-// Exports go through deliverFile (iOS: share sheet; elsewhere: download).
-// Call it synchronously inside the tap — see lib/deliverFile.
-const downloadBlob = deliverFile;
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
 
 type LibraryView = "grid" | "list";
 
@@ -681,21 +684,8 @@ export default function Home() {
   // Setlist export modal target (folder id) + the hydrated songs queued for a
   // whole-setlist print run.
   const [exportSetlistId, setExportSetlistId] = useState<string | null>(null);
-  // Whole-setlist print. The charts are loaded and mounted (hidden) as soon as
-  // the Export sheet opens, so the Print tap can call window.print()
-  // SYNCHRONOUSLY — iOS Safari / WebKit silently drops print() that runs after
-  // an await or a timer (outside the tap's user gesture).
   const [printSongs, setPrintSongs] = useState<Song[] | null>(null);
-  const [printSongsFor, setPrintSongsFor] = useState<string | null>(null);
-  // The open setlist whose charts failed to load (offline / network error):
-  // its print rows offer a retry instead of staying on "Preparing…".
-  const [printLoadFailed, setPrintLoadFailed] = useState<string | null>(null);
-  const [printLoadTry, setPrintLoadTry] = useState(0);
-  // iOS only: the setlist's .docx, built when the Export sheet opens so the
-  // Word tap can hand it to the share sheet synchronously.
-  const [stagedWord, setStagedWord] = useState<{ folderId: string; blob: Blob } | null>(null);
   const printTitleRef = useRef<string>("Setlist");
-  const setlistPrintedRef = useRef(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   // Team whose members sheet is open over the current screen (setlist → team
@@ -1855,21 +1845,13 @@ export default function Home() {
     return hydrated;
   };
 
-  // The open setlist's songs, staged with full content when its Export sheet
-  // opened (see the staging effect below) — null until ready. Exports build
-  // from these SYNCHRONOUSLY so the file is delivered inside the tap (iOS).
-  const stagedSetlistSongs = (folderId: string): Song[] | null => {
-    if (printSongsFor !== folderId || !printSongs) { showToast("Preparing songs…"); return null; }
-    if (printSongs.length === 0) { showToast("No songs to export"); return null; }
-    return printSongs;
-  };
-
-  // Export a whole setlist as a single .worship bundle. Synchronous (iOS).
-  const exportSetlistBundle = (folderId: string): boolean => {
+  // Export a whole setlist as a single .worship bundle.
+  const exportSetlistBundle = async (folderId: string) => {
     const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return false;
-    const hydrated = stagedSetlistSongs(folderId);
-    if (!hydrated) return false;
+    if (!folder) return;
+    const hydrated = await hydrateSetlistSongs(folderId);
+    if (!hydrated) return;
+    if (hydrated.length === 0) { showToast("No songs to export"); return; }
     const payload = JSON.stringify(
       {
         type: "worship-setlist-bundle",
@@ -1881,16 +1863,15 @@ export default function Home() {
     );
     downloadBlob(new Blob([payload], { type: "application/json" }), safeFilename(folder.name) + ".worship");
     showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
-    return true;
   };
 
   // Export a plain-text song list (titles, artists, keys) — no song content,
   // so no hydration needed.
-  const exportSetlistSongList = (folderId: string): boolean => {
+  const exportSetlistSongList = (folderId: string) => {
     const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return false;
+    if (!folder) return;
     const ordered = orderedFolderSongs(folderId);
-    if (ordered.length === 0) { showToast("No songs to export"); return false; }
+    if (ordered.length === 0) { showToast("No songs to export"); return; }
     const lines: string[] = [folder.name];
     if (folder.date) {
       lines.push(new Date(folder.date + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
@@ -1903,13 +1884,17 @@ export default function Home() {
     lines.push("Worship+ · https://worshipplus.life");
     downloadBlob(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }), safeFilename(folder.name) + " — songs.txt");
     showToast("Exported song list");
-    return true;
   };
 
   // Export the whole setlist as one .docx — songs in order, each starting on a
   // new page with its title, key/capo/bpm, and full chord chart.
-  // Builds the .docx (async: lazy-loads docx and packs the file).
-  const buildSetlistWord = async (folder: Folder, hydrated: Song[]): Promise<Blob> => {
+  const exportSetlistWord = async (folderId: string) => {
+    const folder = folders.find((f) => f.id === folderId);
+    if (!folder) return;
+    const hydrated = await hydrateSetlistSongs(folderId);
+    if (!hydrated) return;
+    if (hydrated.length === 0) { showToast("No songs to export"); return; }
+
     const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import("docx");
     const pxPerChar = 17 * 0.55;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1972,85 +1957,36 @@ export default function Home() {
     });
 
     const doc = new Document({ sections: [{ properties: {}, children }] });
-    return Packer.toBlob(doc);
+    const blob = await Packer.toBlob(doc);
+    downloadBlob(blob, safeFilename(folder.name) + ".docx");
+    showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
   };
 
-  // Export the setlist as Word. On iOS the .docx was built when the sheet
-  // opened (stagedWord) so it's delivered synchronously inside the tap; on
-  // Android / desktop it's built now and downloaded (no gesture needed there).
-  const exportSetlistWord = (folderId: string): boolean | Promise<boolean> => {
-    const folder = folders.find((f) => f.id === folderId);
-    if (!folder) return false;
-    const hydrated = stagedSetlistSongs(folderId);
-    if (!hydrated) return false;
-    const done = (blob: Blob) => {
-      downloadBlob(blob, safeFilename(folder.name) + ".docx");
-      showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
-      return true;
-    };
-    if (stagedWord?.folderId === folderId) return done(stagedWord.blob);
-    if (isIOS()) { showToast("Preparing Word file…"); return false; }
-    return buildSetlistWord(folder, hydrated).then(done, (e) => { logErr("setlist export: word", e as Error); showToast("Could not build the Word file"); return false; });
-  };
-
-  // Stage a setlist's charts for print when its Export sheet opens: hydrate
-  // every song and mount them in the (hidden) SetlistPrintLayout, ready for a
-  // synchronous print on tap.
-  // Readiness is printSongsFor === the open setlist, so stale charts from an
-  // earlier setlist are never printed.
-  const exportOpenRef = useRef<string | null>(null);
-  useEffect(() => {
-    exportOpenRef.current = exportSetlistId;
-    if (!exportSetlistId) return;
-    setlistPrintedRef.current = false;
-    let cancelled = false;
-    void hydrateSetlistSongs(exportSetlistId).then((hydrated) => {
-      if (cancelled) return;
-      if (!hydrated) { setPrintLoadFailed(exportSetlistId); return; }
-      setPrintLoadFailed(null);
-      setPrintSongs(hydrated);
-      setPrintSongsFor(exportSetlistId);
-      const folder = folders.find((f) => f.id === exportSetlistId);
-      if (isIOS() && folder && hydrated.length > 0) {
-        void buildSetlistWord(folder, hydrated).then(
-          (blob) => { if (!cancelled) setStagedWord({ folderId: exportSetlistId, blob }); },
-          (e) => logErr("setlist export: prebuild word", e as Error),
-        );
-      }
-    });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exportSetlistId, printLoadTry]);
-
-  const clearStagedPrint = () => { setPrintSongs(null); setPrintSongsFor(null); };
-  // Close the Export sheet. Charts of a print that was just started stay
-  // mounted (iOS print() returns before its print sheet has captured the
-  // page); afterprint / the fallback in printSetlist clears them.
-  const closeSetlistExport = () => {
-    setExportSetlistId(null);
-    setPrintLoadFailed(null);
-    setStagedWord(null);
-    if (!setlistPrintedRef.current) clearStagedPrint();
-  };
-
-  // Print all charts in a setlist. MUST stay synchronous (no await / timer
-  // before window.print()) — it runs inside the Print tap.
-  const printSetlist = (folderId: string): boolean => {
-    if (printLoadFailed === folderId) { setPrintLoadFailed(null); setPrintLoadTry((n) => n + 1); return false; }
-    if (printSongsFor !== folderId || !printSongs) { showToast("Preparing charts…"); return false; }
-    if (printSongs.length === 0) { showToast("No songs to print"); return false; }
+  // Print all charts in a setlist: hydrate every song, then queue them for the
+  // SetlistPrintLayout (the print effect fires once they mount).
+  const printSetlist = async (folderId: string) => {
+    const hydrated = await hydrateSetlistSongs(folderId);
+    if (!hydrated) return;
+    if (hydrated.length === 0) { showToast("No songs to print"); return; }
     printTitleRef.current = folders.find((f) => f.id === folderId)?.name || "Setlist";
-    setlistPrintedRef.current = true;
-    const clear = () => {
-      window.removeEventListener("afterprint", clear);
-      setlistPrintedRef.current = false;
-      if (!exportOpenRef.current) clearStagedPrint();
-    };
-    window.addEventListener("afterprint", clear);
-    window.setTimeout(clear, 60000);
-    triggerPrint(printTitleRef.current);
-    return true;
+    setPrintSongs(hydrated);
   };
+
+  // Once the whole-setlist print layout has mounted, fire the print dialog and
+  // clear the queued songs when it's dismissed (afterprint), with a fallback.
+  useEffect(() => {
+    if (!printSongs) return;
+    const start = window.setTimeout(() => triggerPrint(printTitleRef.current), 120);
+    const clear = () => setPrintSongs(null);
+    window.addEventListener("afterprint", clear);
+    const fallback = window.setTimeout(clear, 60000);
+    return () => {
+      window.clearTimeout(start);
+      window.clearTimeout(fallback);
+      window.removeEventListener("afterprint", clear);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printSongs]);
 
   // Hydrate the song under the editor; load a setlist's songs when it opens.
   useEffect(() => {
@@ -2992,13 +2928,9 @@ export default function Home() {
     document.title = docTitle || "Worship+";
     const restore = () => { document.title = prevTitle; window.removeEventListener("afterprint", restore); };
     window.addEventListener("afterprint", restore);
-    // Called synchronously from the Print tap (see printSetlist / the preview's
-    // Print button): iOS Safari only honours print() inside a user gesture.
     window.print();
-    // Fallback restore for browsers that don't reliably fire afterprint. Long
-    // enough that iOS (whose print() returns while its print sheet is still
-    // open) keeps the song / setlist name for "Save to Files".
-    setTimeout(restore, 60000);
+    // Fallback restore for browsers that don't reliably fire afterprint.
+    setTimeout(restore, 1000);
   };
 
   const handlePrint = () => {
@@ -3945,15 +3877,11 @@ export default function Home() {
             setlistName={folder.name}
             songCount={count}
             onExportBundle={() => exportSetlistBundle(exportSetlistId)}
-            onRetryLoad={() => printSetlist(exportSetlistId)}
-            printReady={printSongsFor === exportSetlistId && printSongs != null}
-            wordReady={printSongsFor === exportSetlistId && printSongs != null && (!isIOS() || stagedWord?.folderId === exportSetlistId)}
-            printLoadFailed={printLoadFailed === exportSetlistId}
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
             onExportSongList={() => exportSetlistSongList(exportSetlistId)}
             onPrintAll={() => printSetlist(exportSetlistId)}
-            onClose={closeSetlistExport}
+            onClose={() => setExportSetlistId(null)}
           />
         );
       })()}

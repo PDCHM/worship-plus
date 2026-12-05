@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { deliverFile, isIOS } from "@/lib/deliverFile";
+import { useState } from "react";
 import { displayColumn, effectiveWordIndex, getSectionColorKey, wordStartOffset, type Chord, type Line, type Song } from "@/lib/song";
 
 /* ─── helpers ────────────────────────────────────────────────────────────── */
@@ -62,9 +61,13 @@ function safeFilename(title: string): string {
   return cleaned || "Untitled Song";
 }
 
-// iOS: share sheet; elsewhere: download. Must run synchronously in the tap
-// (see lib/deliverFile).
-const download = deliverFile;
+function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
 
 /* ─── export functions ───────────────────────────────────────────────────── */
 
@@ -126,7 +129,7 @@ function doWorshipPlus(song: Song) {
   download(new Blob([payload], { type: "application/json" }), `${safeFilename(song.title)}.worship`);
 }
 
-async function buildWord(song: Song): Promise<Blob> {
+async function doWord(song: Song) {
   const { Document, Packer, Paragraph, TextRun, HeadingLevel } =
     await import("docx");
 
@@ -178,10 +181,9 @@ async function buildWord(song: Song): Promise<Blob> {
   }
 
   const doc = new Document({ sections: [{ properties: {}, children }] });
-  return Packer.toBlob(doc);
+  const blob = await Packer.toBlob(doc);
+  download(blob, `${safeFilename(song.title)}.docx`);
 }
-
-const deliverWord = (song: Song, blob: Blob) => download(blob, `${safeFilename(song.title)}.docx`);
 
 /* ─── format catalog ─────────────────────────────────────────────────────── */
 
@@ -277,29 +279,17 @@ type Props = { song: Song; onPrint: () => void; onClose: () => void };
 export default function ExportModal({ song, onPrint, onClose }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [othersOpen, setOthersOpen] = useState(false);
-  // iOS: the .docx is built as the sheet opens, so the Word tap hands it to
-  // the share sheet synchronously (iOS only honours it inside the tap).
-  const [wordBlob, setWordBlob] = useState<Blob | null>(null);
-  const ios = isIOS();
-  useEffect(() => {
-    if (!ios) return;
-    let cancelled = false;
-    void buildWord(song).then((b) => { if (!cancelled) setWordBlob(b); }, () => {});
-    return () => { cancelled = true; };
-  }, [ios, song]);
 
-  // Every action runs SYNCHRONOUSLY in the tap — nothing awaited before the
-  // file is delivered / print() is called (iOS Safari drops them otherwise).
   const handle = async (id: Format) => {
     if (loading) return;
-    if (id === "text")    { doText(song);        onClose(); return; }
-    if (id === "worship") { doWorshipPlus(song);  onClose(); return; }
-    if (id === "pdf")     { onPrint(); onClose(); return; }
-    if (id === "word") {
-      if (wordBlob) { deliverWord(song, wordBlob); onClose(); return; }
-      if (ios) return;   // still building (row shows a spinner)
-      setLoading(id);
-      try { deliverWord(song, await buildWord(song)); onClose(); } finally { setLoading(null); }
+    setLoading(id);
+    try {
+      if (id === "text")    { doText(song);        onClose(); }
+      if (id === "word")    { await doWord(song);   onClose(); }
+      if (id === "worship") { doWorshipPlus(song);  onClose(); }
+      if (id === "pdf")     { onClose(); setTimeout(onPrint, 80); }
+    } finally {
+      setLoading(null);
     }
   };
 
@@ -333,7 +323,7 @@ export default function ExportModal({ song, onPrint, onClose }: Props) {
               </div>
               {group.ids.map((id) => {
                 const f = FORMATS[id];
-                const isLoading = loading === f.id || (ios && f.id === "word" && !wordBlob);
+                const isLoading = loading === f.id;
                 return (
                   <button
                     key={f.id}

@@ -15,10 +15,6 @@ const FONT_CSS: Record<string, string> = {
 
 const MONO_FAMILY = "ui-monospace, Menlo, Consolas, 'Courier New', monospace";
 
-// Sections up to this many printed rows (chord + lyric rows, label included)
-// never split; longer ones break between lines to fill the column/page.
-const KEEP_WHOLE_ROWS = 14;
-
 type Props = { song: Song; settings: Settings; sectionStyles: SectionStyles };
 
 // Shared root styling for the off-screen print container. The font context set
@@ -66,11 +62,6 @@ export function SongSheet({ song, settings, sectionStyles }: Props) {
         borderBottom: "2px solid #000",
         paddingBottom: "0.5em",
         marginBottom: "1em",
-        // Keep the title with the song's first lines (matters in Compact
-        // setlist print, where a song can start mid-page).
-        breakInside: "avoid",
-        breakAfter: "avoid",
-        pageBreakAfter: "avoid",
       }}>
         <div>
           <div style={{ fontSize: `${fontSize * 1.6}px`, fontWeight: 700, lineHeight: 1.2 }}>
@@ -126,105 +117,92 @@ export function SongSheet({ song, settings, sectionStyles }: Props) {
           const color    = colorMap[colorKey];
           const chordColor = readableColor(
             getEffectiveStyle(getSectionStyleKey(section.label), sectionStyles.styles).chordColor, "#ffffff"); // paper
-          const rows = block.lines.map((line) => {
-            const hasChords = line.chords.length > 0;
-            // Cut the chord row and the lyric at MATCHING points so a long
-            // line wraps inside its column. Measured in display columns, so
-            // double-width CJK is counted correctly.
-            const segments = wrapChordLinePairs(
-              showChords && hasChords
-                ? buildChordLine(capoChords(line.chords, song.key, song.capo), line.lyric)
-                : "",
-              line.lyric,
-              colChars,
-            );
-            return { line, hasChords, segments };
-          });
-          // Printed rows this block takes (a chord row + a lyric row per segment).
-          const rowCount = rows.reduce((n, r) => n + r.segments.length * (showChords && r.hasChords ? 2 : 1), 0) + (block.first ? 1 : 0);
-          // A short section stays in one piece (musicians read it as a unit);
-          // a long one may break BETWEEN lines so the page/column fills before
-          // it moves on, instead of leaving a blank gap the size of the section.
-          const keepWhole = rowCount <= KEEP_WHOLE_ROWS;
-
-          const renderLine = ({ line, hasChords, segments }: (typeof rows)[number]) => (
-            <div key={line.id} style={{ marginBottom: "0.05em", width: "100%", breakInside: "avoid", pageBreakInside: "avoid" }}>
-              {segments.map((seg, si) => (
-                <div key={si} style={{ width: "100%" }}>
-                  {/* Chord row font MATCHES the lyric: both rows share one
-                      monospace grid, and the old 0.82x size put column N
-                      at a different x — measured 36.8px adrift by
-                      character 20. Weight and colour keep them distinct. */}
-                  {showChords && hasChords && seg.chords.trim() !== "" && (
-                    <pre style={{
-                      margin: 0,
-                      fontFamily: MONO_FAMILY,
-                      fontSize: `${fontSize}px`,
-                      fontWeight: 700,
-                      color: chordColor,
-                      lineHeight: 1.3,
-                      whiteSpace: "pre",
-                      width: "100%",
-                    }}>
-                      {seg.chords}
-                    </pre>
-                  )}
-                  <div style={{
-                    whiteSpace: "pre",
-                    lineHeight: 1.4,
-                    minHeight: `${fontSize * 1.4}px`,
-                    fontSize: `${fontSize}px`,
-                    fontFamily: MONO_FAMILY,
-                    width: "100%",
-                  }}>
-                    {seg.lyric || " "}
-                  </div>
-                </div>
-              ))}
-            </div>
-          );
 
           return (
             <div
               key={block.key}
               style={{
-                ...(keepWhole ? {
-                  breakInside: "avoid",
-                  // Legacy aliases — still the only form older Blink/WebKit honour.
-                  WebkitColumnBreakInside: "avoid",
-                  pageBreakInside: "avoid",
-                } : {}),
+                breakInside: "avoid",
+                // Legacy alias — still the only form older Blink/WebKit honour.
+                WebkitColumnBreakInside: "avoid",
+                pageBreakInside: "avoid",
                 // Only the LAST chunk of a section carries the gap, so chunks that
                 // land in the same column stack as the one section they came from.
                 marginBottom: block.last ? "1.1em" : 0,
-                // No overflow:hidden — it can make the block monolithic for
-                // fragmentation. Lines are pre-wrapped to the column width above.
+                overflow: "hidden",
                 minWidth: 0,
                 wordBreak: "break-word",
               } as React.CSSProperties}
             >
-              {/* Label badge (first chunk only) travels with the first line, so
-                  a break never strands a label at the foot of a column/page. */}
-              <div style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", pageBreakInside: "avoid" } as React.CSSProperties}>
-                {block.first && (
-                <div style={{
-                  display: "inline-block",
-                  background: color.bg,
-                  color: color.fg,
-                  fontSize: `${fontSize * 0.68}px`,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.07em",
-                  padding: "0.12em 0.45em",
-                  borderRadius: "3px",
-                  marginBottom: "0.35em",
-                }}>
-                  {section.label}
-                </div>
-                )}
-                {rows.slice(0, 1).map(renderLine)}
+              {/* Label badge — first chunk only */}
+              {block.first && (
+              <div style={{
+                display: "inline-block",
+                background: color.bg,
+                color: color.fg,
+                fontSize: `${fontSize * 0.68}px`,
+                fontWeight: 700,
+                textTransform: "uppercase",
+                letterSpacing: "0.07em",
+                padding: "0.12em 0.45em",
+                borderRadius: "3px",
+                marginBottom: "0.35em",
+              }}>
+                {section.label}
               </div>
-              {rows.slice(1).map(renderLine)}
+              )}
+
+              {/* Lines */}
+              {block.lines.map((line) => {
+                const hasChords = line.chords.length > 0;
+                // Cut the chord row and the lyric at MATCHING points so a long
+                // line wraps inside its column instead of being clipped by
+                // overflow:hidden. Measured in display columns, so double-width
+                // CJK is counted correctly.
+                const segments = wrapChordLinePairs(
+                  showChords && hasChords
+                    ? buildChordLine(capoChords(line.chords, song.key, song.capo), line.lyric)
+                    : "",
+                  line.lyric,
+                  colChars,
+                );
+                return (
+                  <div key={line.id} style={{ marginBottom: "0.05em", width: "100%", breakInside: "avoid", pageBreakInside: "avoid" }}>
+                    {segments.map((seg, si) => (
+                      <div key={si} style={{ width: "100%" }}>
+                        {/* Chord row font MATCHES the lyric: both rows share one
+                            monospace grid, and the old 0.82x size put column N
+                            at a different x — measured 36.8px adrift by
+                            character 20. Weight and colour keep them distinct. */}
+                        {showChords && hasChords && seg.chords.trim() !== "" && (
+                          <pre style={{
+                            margin: 0,
+                            fontFamily: MONO_FAMILY,
+                            fontSize: `${fontSize}px`,
+                            fontWeight: 700,
+                            color: chordColor,
+                            lineHeight: 1.3,
+                            whiteSpace: "pre",
+                            width: "100%",
+                          }}>
+                            {seg.chords}
+                          </pre>
+                        )}
+                        <div style={{
+                          whiteSpace: "pre",
+                          lineHeight: 1.4,
+                          minHeight: `${fontSize * 1.4}px`,
+                          fontSize: `${fontSize}px`,
+                          fontFamily: MONO_FAMILY,
+                          width: "100%",
+                        }}>
+                          {seg.lyric || " "}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           );
         })}
