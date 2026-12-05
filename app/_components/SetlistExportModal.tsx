@@ -108,11 +108,14 @@ type Props = {
   /** Loading the songs failed — the rows that need them offer a retry. */
   printLoadFailed?: boolean;
   onRetryLoad?: () => void;
+  /** Chords toggle: whether PDF / Print all charts / Word include chords. */
+  chords?: boolean;
+  onChordsChange?: (on: boolean) => void;
   onClose: () => void;
 };
 
 export default function SetlistExportModal({
-  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, onClose,
+  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, chords = true, onChordsChange, onClose,
 }: Props) {
   const [loading, setLoading] = useState<Action | null>(null);
 
@@ -153,6 +156,22 @@ export default function SetlistExportModal({
             </svg>
           </button>
         </div>
+
+        {onChordsChange && (
+          <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-slate-200 dark:border-slate-800">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Chords</div>
+              <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug">
+                {chords ? "PDF, Print and Word include chords" : "PDF, Print and Word are lyrics only"}
+              </p>
+            </div>
+            <button type="button" role="switch" aria-checked={chords} aria-label="Include chords"
+              onClick={() => onChordsChange(!chords)}
+              className={`relative shrink-0 w-10 h-6 rounded-full transition-colors ${chords ? "bg-[#9d8bff] dark:bg-[#7d6cf5]" : "bg-slate-200 dark:bg-slate-600"}`}>
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${chords ? "translate-x-4" : "translate-x-0"}`} />
+            </button>
+          </div>
+        )}
 
         <div className="py-2">
           {GROUPS.map((group) => (

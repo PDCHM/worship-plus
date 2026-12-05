@@ -2,20 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
+import { docxChordLine, docxMonoFont } from "@/lib/docxChords";
 import { displayColumn, effectiveWordIndex, getSectionColorKey, wordStartOffset, type Chord, type Line, type Song } from "@/lib/song";
 
 /* ─── helpers ────────────────────────────────────────────────────────────── */
 
-// Word fonts. "Courier New" carries no CJK glyphs, so a Chinese chart forced
-// Word into per-glyph substitution — inconsistent faces and a broken monospace
-// grid. "MS Gothic" is a CJK-capable FIXED-PITCH face present on Windows and
-// Office for Mac, and its ideographs are exactly double its Latin advance,
-// which is precisely what the two-column padding above assumes. Latin-only
-// songs are visually unchanged.
-const DOCX_MONO_FONT = "MS Gothic";
-// Body/lyric runs: a CJK-capable proportional face rather than the implicit
-// Latin default.
-const DOCX_BODY_FONT = "MS PGothic";
+// Word fonts: see lib/docxChords (monospace per line; MS Gothic for CJK).
 
 function buildChordLine(chords: Chord[], pxPerChar: number, lyric = ""): string {
   if (!chords.length) return "";
@@ -130,7 +122,6 @@ async function buildWord(song: Song): Promise<Blob> {
   const { Document, Packer, Paragraph, TextRun, HeadingLevel } =
     await import("docx");
 
-  const pxPerChar = 17 * 0.55;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const children: any[] = [];
 
@@ -163,16 +154,19 @@ async function buildWord(song: Song): Promise<Blob> {
       spacing: { before: 280, after: 40 },
     }));
     for (const line of section.lines) {
+      // Chord row + lyric share one monospace face and size, so each chord
+      // sits over the word it belongs to (see lib/docxChords).
+      const mono = docxMonoFont(line.lyric);
       if (line.chords.length > 0) {
         children.push(new Paragraph({
           children: [new TextRun({
-            text: buildChordLine(line.chords, pxPerChar, line.lyric),
-            font: DOCX_MONO_FONT, bold: true, size: 18, color: "1D4ED8",
+            text: docxChordLine(line.chords, line.lyric),
+            font: mono, bold: true, size: 20, color: "1D4ED8",
           })],
         }));
       }
       children.push(new Paragraph({
-        children: [new TextRun({ text: line.lyric || " ", size: 22, font: DOCX_BODY_FONT })],
+        children: [new TextRun({ text: line.lyric || " ", size: 20, font: mono })],
       }));
     }
   }
