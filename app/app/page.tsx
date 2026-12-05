@@ -700,7 +700,7 @@ export default function Home() {
   // there). See lib/iosPrintPdf.
   const [stagedPdf, setStagedPdf] = useState<{ folderId: string; chords: boolean; blob: Blob } | null>(null);
   // Setlist Export sheet's Chords toggle (default on, remembered): whether the
-  // chart exports — PDF, Print all charts, Word — include chords.
+  // chart exports — Print / Save PDF and Word — include chords.
   const [setlistChords, setSetlistChordsState] = useState<boolean>(() => {
     try { return typeof window === "undefined" || localStorage.getItem(SETLIST_CHORDS_KEY) !== "0"; } catch { return true; }
   });
@@ -4027,7 +4027,6 @@ export default function Home() {
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
             onExportSongList={() => exportSetlistSongList(exportSetlistId)}
-            onPrintAll={() => printSetlist(exportSetlistId)}
             onClose={closeSetlistExport}
           />
         );

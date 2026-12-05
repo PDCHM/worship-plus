@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { isIOS } from "@/lib/deliverFile";
 
 /* ─── format catalog ─────────────────────────────────────────────────────── */
 
-type Action = "bundle" | "pdf" | "word" | "songlist" | "printall";
+type Action = "bundle" | "pdf" | "word" | "songlist";
 
 type ActionDef = { id: Action; label: string; ext?: string; desc: string; color: string; icon: React.ReactNode };
 
@@ -28,19 +29,19 @@ const ACTIONS: Record<Action, ActionDef> = {
       </svg>
     ),
   },
+  // One row for printing AND saving a PDF: Android / desktop open the print
+  // dialog (a printer, or "Save as PDF"); iPhone opens the share sheet with
+  // the PDF (Print, or Save to Files). Replaces the former "PDF" and "Print
+  // all charts" rows, which did the same thing.
   pdf: {
-    id: "pdf", label: "PDF", ext: ".pdf",
-    desc: "All chord charts, print-ready",
+    id: "pdf", label: "Print / Save PDF",
+    desc: "All chord charts — print or save as PDF",
     color: "bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400",
-    // Tabler `file-type-pdf`: a document with the "PDF" letters, unambiguous.
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-        <path d="M5 12v-7a2 2 0 0 1 2 -2h7l5 5v4" />
-        <path d="M5 18h1.5a1.5 1.5 0 0 0 0 -3h-1.5v6" />
-        <path d="M17 18h2" />
-        <path d="M20 15h-3v6" />
-        <path d="M11 15v6h1a2 2 0 0 0 2 -2v-2a2 2 0 0 0 -2 -2h-1z" />
+        <polyline points="6 9 6 2 18 2 18 9"/>
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+        <rect x="6" y="14" width="12" height="8"/>
       </svg>
     ),
   },
@@ -66,25 +67,12 @@ const ACTIONS: Record<Action, ActionDef> = {
       </svg>
     ),
   },
-  printall: {
-    id: "printall", label: "Print all charts",
-    desc: "Opens print preview with all songs",
-    color: "bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400",
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="6 9 6 2 18 2 18 9"/>
-        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-        <rect x="6" y="14" width="12" height="8"/>
-      </svg>
-    ),
-  },
 };
 
 const GROUPS: { label: string; ids: Action[] }[] = [
   { label: "Share with musicians", ids: ["bundle"] },
   { label: "Print & document", ids: ["pdf", "word"] },
   { label: "Setlist summary", ids: ["songlist"] },
-  { label: "Print all songs", ids: ["printall"] },
 ];
 
 /* ─── Modal ──────────────────────────────────────────────────────────────── */
@@ -100,7 +88,6 @@ type Props = {
   onExportPdf: () => boolean | Promise<boolean>;
   onExportWord: () => boolean | Promise<boolean>;
   onExportSongList: () => boolean;
-  onPrintAll: () => boolean | Promise<boolean>;
   /** The setlist's songs are loaded (staged when the sheet opened). */
   printReady?: boolean;
   /** The Word file can be delivered now (on iOS it's pre-built on open). */
@@ -108,14 +95,14 @@ type Props = {
   /** Loading the songs failed — the rows that need them offer a retry. */
   printLoadFailed?: boolean;
   onRetryLoad?: () => void;
-  /** Chords toggle: whether PDF / Print all charts / Word include chords. */
+  /** Chords toggle: whether Print / Save PDF and Word include chords. */
   chords?: boolean;
   onChordsChange?: (on: boolean) => void;
   onClose: () => void;
 };
 
 export default function SetlistExportModal({
-  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onPrintAll, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, chords = true, onChordsChange, onClose,
+  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, chords = true, onChordsChange, onClose,
 }: Props) {
   const [loading, setLoading] = useState<Action | null>(null);
 
@@ -130,7 +117,7 @@ export default function SetlistExportModal({
     if (loading) return;
     if (needsSongs(id) && printLoadFailed) { onRetryLoad?.(); return; }
     if (!ready(id)) return;
-    const run = { bundle: onExportBundle, pdf: onExportPdf, word: onExportWord, songlist: onExportSongList, printall: onPrintAll }[id];
+    const run = { bundle: onExportBundle, pdf: onExportPdf, word: onExportWord, songlist: onExportSongList }[id];
     const result = run();
     if (result === true) { onClose(); return; }
     if (result === false) return;
@@ -162,7 +149,7 @@ export default function SetlistExportModal({
             <div className="min-w-0">
               <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Chords</div>
               <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug">
-                {chords ? "PDF, Print and Word include chords" : "PDF, Print and Word are lyrics only"}
+                {chords ? "Print / PDF and Word include chords" : "Print / PDF and Word are lyrics only"}
               </p>
             </div>
             <button type="button" role="switch" aria-checked={chords} aria-label="Include chords"
@@ -215,7 +202,9 @@ export default function SetlistExportModal({
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-500 text-center px-5 py-3 border-t border-slate-100 dark:border-slate-800">
-          PDF & Print all open the print dialog — choose <span className="font-medium">Save as PDF</span> to export
+          {isIOS()
+            ? <>Print / Save PDF opens the share sheet — choose <span className="font-medium">Print</span> or <span className="font-medium">Save to Files</span></>
+            : <>Print / Save PDF opens the print dialog — choose <span className="font-medium">Save as PDF</span> to export</>}
         </p>
       </div>
     </div>
