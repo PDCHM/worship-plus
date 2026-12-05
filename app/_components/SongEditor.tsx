@@ -4802,7 +4802,11 @@ export default function SongEditor({
               a second line while ⚙ stays pinned at the right of line 1. Key and
               Capo are "− value +" steppers; tapping a value opens the compact
               roller anchored under it. Phones: its own full-width line under the
-              artist, with slightly tighter gaps / value cells / −+ buttons. */}
+              artist, with slightly tighter gaps / −+ buttons, and FIXED widths
+              for the value cells, the "Play X" label and the Tempo pill — so the
+              row is the same width whatever the key / BPM / capo, and whether
+              Tempo wraps depends only on the screen width and whether a capo is
+              set (never on a value changed earlier, e.g. in presenter). */}
           <div className="flex flex-1 min-w-0 items-start sm:items-center gap-x-2 sm:gap-x-3 max-sm:basis-full" data-key-line>
           <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5">
           {/* ≤340px (e.g. 320px phones) WITH a capo: the "Play X" label drops
@@ -4827,7 +4831,7 @@ export default function SongEditor({
             </Stepper>
             {hasCapo && (
               <span data-play-key title="Capo shifts the displayed chord shapes down; the sounding key is unchanged."
-                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-[340px]:text-[11px] max-[340px]:leading-none">Play {playKey(song.key, song.capo)}</span>
+                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-sm:inline-block max-sm:w-[44px] max-[340px]:w-auto max-[340px]:text-[11px] max-[340px]:leading-none">Play {playKey(song.key, song.capo)}</span>
             )}
             </span>
           </span>
@@ -4841,7 +4845,7 @@ export default function SongEditor({
               <button type="button" onClick={() => openPicker("tempo")}
                 title="Tempo & metronome" aria-expanded={tempoPanelOpen}
                 aria-label={song.bpm != null ? `Tempo ${song.bpm} BPM` : "Tempo"}
-                className={"inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-[13px] font-bold tabular-nums text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap " + (tempoPanelOpen ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+                className={"inline-flex items-center justify-center gap-1 h-8 max-sm:w-[82px] max-sm:px-0 sm:px-2.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-[13px] font-bold tabular-nums text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap " + (tempoPanelOpen ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/></svg>
                 <span>{song.bpm != null ? `${song.bpm} BPM` : "Tempo"}</span>
               </button>
@@ -6587,7 +6591,7 @@ function Stepper({ label, value, valueText, onDec, onInc, onOpen, open, decLabel
         </button>
         <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} data-stepper-value
           aria-label={`${label}: ${valueText ?? (typeof value === "string" || typeof value === "number" ? value : "")} — tap to choose`}
-          className={(compact ? "min-w-[1.9rem] px-1" : "min-w-[1.9rem] px-1 max-sm:min-w-[1.4rem] max-sm:px-0.5") + " h-full rounded-md text-[13px] font-bold tabular-nums whitespace-nowrap text-[#6350ef] dark:text-[#b3a3ff] hover:bg-white/70 dark:hover:bg-slate-700/60 transition-colors"}>
+          className={(compact ? "min-w-[1.9rem] px-1" : "min-w-[1.9rem] px-1 max-sm:w-[22px] max-sm:min-w-0 max-sm:px-0") + " h-full rounded-md text-[13px] font-bold tabular-nums whitespace-nowrap text-[#6350ef] dark:text-[#b3a3ff] hover:bg-white/70 dark:hover:bg-slate-700/60 transition-colors"}>
           {value}
         </button>
         <button type="button" aria-label={incLabel} onClick={onInc} disabled={incDisabled} className={btn}>
