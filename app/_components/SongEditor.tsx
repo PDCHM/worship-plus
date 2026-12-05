@@ -4802,19 +4802,24 @@ export default function SongEditor({
               two groups: Key + Capo, then Tempo (with ⚙). Key and Capo are
               "− value +" steppers; tapping a value opens the compact roller
               anchored under it. Phones: its own full-width line under the artist. */}
-          <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-sm:basis-full" data-key-line>
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-keycapo>
-          <span className="flex items-center gap-1.5">
+          <div className={"flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-sm:basis-full" + (hasCapo ? " max-[340px]:gap-x-2" : "")} data-key-line>
+          {/* ≤340px (e.g. 320px phones) WITH a capo: tighter gaps and −/+
+              buttons, and the "Play X" label drops under the Capo stepper, so
+              Key and Capo stay together on line 1. Wider screens and no-capo
+              songs are unchanged. */}
+          <span className={"flex flex-wrap items-center gap-x-3 gap-y-1.5" + (hasCapo ? " max-[340px]:items-start max-[340px]:gap-x-2" : "")} data-keycapo>
+          <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:gap-1 max-[340px]:h-8" : "")}>
             <span>Key</span>
-            <Stepper label="Key" value={song.key} decLabel="Previous key" incLabel="Next key"
+            <Stepper label="Key" tight={hasCapo} value={song.key} decLabel="Previous key" incLabel="Next key"
               onDec={() => stepKey(-1)} onInc={() => stepKey(1)} open={keyPickerOpen} onOpen={() => openPicker("key")}>
               {keyPickerOpen && !presenting && renderKeyPicker()}
             </Stepper>
           </span>
           {/* Capo: − fret +, then "Play X" (the shapes the chart shows) when set. */}
-          <span className="flex items-center gap-1.5">
-            <span>Capo</span>
-            <Stepper label="Capo" value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
+          <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:items-start max-[340px]:gap-1" : "")}>
+            <span className={hasCapo ? "max-[340px]:h-8 max-[340px]:flex max-[340px]:items-center" : undefined}>Capo</span>
+            <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:flex-col max-[340px]:gap-0.5" : "")}>
+            <Stepper label="Capo" tight={hasCapo} value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
               onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
               decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
               open={capoPickerOpen} onOpen={() => openPicker("capo")}>
@@ -4822,8 +4827,9 @@ export default function SongEditor({
             </Stepper>
             {hasCapo && (
               <span data-play-key title="Capo shifts the displayed chord shapes down; the sounding key is unchanged."
-                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb]">Play {playKey(song.key, song.capo)}</span>
+                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-[340px]:text-[11px] max-[340px]:leading-none">Play {playKey(song.key, song.capo)}</span>
             )}
+            </span>
           </span>
           </span>
           {/* Tempo shows on EVERY song, read view included — "🕒 Tempo" when the
@@ -6565,12 +6571,12 @@ function RollerPopover({ title, children, anchored = true }: { title?: React.Rea
 
 /* Stepper — "− value +" in the app's slate pill with purple value. − / + nudge;
    tapping the value opens the roller (children = the popover). */
-function Stepper({ label, value, valueText, onDec, onInc, onOpen, open, decLabel, incLabel, decDisabled, incDisabled, compact = false, children }: {
-  label: string; value: React.ReactNode; valueText?: string; onDec: () => void; onInc: () => void; onOpen: () => void; open: boolean;
+function Stepper({ label, value, valueText, tight = false, onDec, onInc, onOpen, open, decLabel, incLabel, decDisabled, incDisabled, compact = false, children }: {
+  label: string; value: React.ReactNode; valueText?: string; tight?: boolean; onDec: () => void; onInc: () => void; onOpen: () => void; open: boolean;
   decLabel: string; incLabel: string; decDisabled?: boolean; incDisabled?: boolean; compact?: boolean; children?: React.ReactNode;
 }) {
   const h = compact ? "h-7" : "h-8";
-  const btn = "w-7 h-full shrink-0 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] active:bg-slate-200/70 dark:active:bg-slate-700/70 transition-colors disabled:opacity-30 disabled:pointer-events-none";
+  const btn = (tight ? "w-7 max-[340px]:w-6" : "w-7") + " h-full shrink-0 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] active:bg-slate-200/70 dark:active:bg-slate-700/70 transition-colors disabled:opacity-30 disabled:pointer-events-none";
   return (
     <span className="relative inline-flex shrink-0">
       <span role="group" aria-label={label} data-stepper={label.toLowerCase()}
