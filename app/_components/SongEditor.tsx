@@ -1882,8 +1882,9 @@ export default function SongEditor({
   // Tempo panel + Capo wheel: one definition each, shown from the Key line
   // (edit / read view) or, while presenting (that line is hidden), from the
   // stage — under the presenter header. Same components and handlers.
-  const renderTempoPanel = () => (
+  const renderTempoPanel = (anchored = true) => (
                   <TempoPanel
+                    anchored={anchored}
                     bpm={bpm}
                     playing={metronome.playing}
                     onBpmChange={changeBpm}
@@ -1896,8 +1897,7 @@ export default function SongEditor({
                   />
   );
   const renderCapoPicker = () => (
-              <div data-picker-popover onMouseDown={(e) => e.stopPropagation()} className="fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-50 sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-1 sm:z-30 sm:w-44 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl p-3">
-                <div className="text-[10px] text-slate-500 uppercase tracking-wider text-center mb-1.5">Capo{hasCapo ? ` · Play ${playKey(song.key, song.capo)}` : ""}</div>
+              <RollerPopover title={<>Capo{hasCapo ? ` · Play ${playKey(song.key, song.capo)}` : ""}</>}>
                 {/* Rolling wheel → the centred fret is applied via the EXISTING
                     reshape path: handleCapoChange → update() → song.capo, read back
                     by the pill (playKey) and the chart (capoChord/displayChord). */}
@@ -1906,10 +1906,30 @@ export default function SongEditor({
                   value={song.capo ?? 0}
                   onChange={(f) => handleCapoChange(f === 0 ? null : f)}
                   ariaLabel="Capo fret"
+                  size="sm"
+                  width={64}
                 />
-                <div className="mt-2 text-[10px] text-slate-500 dark:text-slate-500 text-center">0 = no capo</div>
-              </div>
+                <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-500 text-center">0 = no capo</div>
+              </RollerPopover>
   );
+  const renderKeyPicker = () => (
+              <RollerPopover title="Key">
+                {/* Any of the 12 keys — the same transpose as the − / + steppers. */}
+                <WheelPicker values={KEYS} value={song.key} onChange={(k) => handleTranspose(k)} ariaLabel="Key" size="sm" width={64} />
+              </RollerPopover>
+  );
+  // − / + : one semitone (transpose live) and one fret (0–11). The capo stays
+  // put when the key moves; the chart shows Key − Capo shapes as before.
+  const stepKey = (d: 1 | -1) => handleTranspose(KEYS[(KEYS.indexOf(song.key) + d + KEYS.length) % KEYS.length]);
+  const stepCapo = (d: 1 | -1) => {
+    const n = Math.max(0, Math.min(CAPO_VALUES[CAPO_VALUES.length - 1], (song.capo ?? 0) + d));
+    handleCapoChange(n === 0 ? null : n);
+  };
+  const openPicker = (which: "key" | "capo" | "tempo") => {
+    setKeyPickerOpen((o) => which === "key" ? !o : false);
+    setCapoPickerOpen((o) => which === "capo" ? !o : false);
+    setTempoPanelOpen((o) => which === "tempo" ? !o : false);
+  };
 
   // Markup toggle. Drawing happens on the read view (in edit mode / an unlocked
   // stage a touch edits chords), so turning it ON from there first returns to
@@ -4344,25 +4364,17 @@ export default function SongEditor({
               </span>
               {presentFold >= 3 && <span data-pw-break aria-hidden="true" className="basis-full h-0 order-[10]" />}
               <div className={"flex items-center gap-1.5 shrink-0" + (presentFold >= 3 ? " order-[11]" : "")} data-present-keycapo>
-                <div className="tap-vert flex items-center h-7 rounded-md bg-slate-100 dark:bg-slate-800/80" role="group" aria-label="Key">
-                  <button type="button" aria-label="Previous key"
-                    onClick={() => handleTranspose(KEYS[(KEYS.indexOf(song.key) - 1 + KEYS.length) % KEYS.length])}
-                    className="w-6 h-7 flex items-center justify-center text-slate-500 hover:text-[#6350ef] dark:text-slate-400 dark:hover:text-[#b3a3ff]">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                  </button>
-                  <span className="min-w-[1.75rem] text-center text-[13px] font-bold text-[#6350ef] dark:text-[#b3a3ff] tabular-nums" aria-live="polite" data-present-key>{song.key}</span>
-                  <button type="button" aria-label="Next key"
-                    onClick={() => handleTranspose(KEYS[(KEYS.indexOf(song.key) + 1) % KEYS.length])}
-                    className="w-6 h-7 flex items-center justify-center text-slate-500 hover:text-[#6350ef] dark:text-slate-400 dark:hover:text-[#b3a3ff]">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                  </button>
-                </div>
-                <button type="button" onClick={() => { setCapoPickerOpen((o) => !o); setTempoPanelOpen(false); setKeyPickerOpen(false); }}
-                  aria-label={`Capo ${song.capo ?? 0} — tap to change`} data-present-capo
-                  title={(song.capo ?? 0) > 0 ? `Sounding key ${song.key} · chords shown as ${playKey(song.key, song.capo)} shapes — tap to change the capo` : "No capo — tap to set one"}
-                  className="h-7 px-2 rounded-md bg-slate-100 dark:bg-slate-800/80 text-[12px] font-semibold tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-300">
-                  Capo {song.capo ?? 0}
-                </button>
+                <Stepper compact label="Key" valueText={song.key} value={<span data-present-key aria-live="polite">{song.key}</span>}
+                  decLabel="Previous key" incLabel="Next key" onDec={() => stepKey(-1)} onInc={() => stepKey(1)}
+                  open={keyPickerOpen} onOpen={() => openPicker("key")}>
+                  {keyPickerOpen && renderKeyPicker()}
+                </Stepper>
+                <Stepper compact label="Capo" valueText={String(song.capo ?? 0)} value={<span data-present-capo>Capo {song.capo ?? 0}</span>}
+                  decLabel="Capo down" incLabel="Capo up" onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
+                  decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
+                  open={capoPickerOpen} onOpen={() => openPicker("capo")}>
+                  {capoPickerOpen && presenting && renderCapoPicker()}
+                </Stepper>
               </div>
               {diagramSymbols.length > 0 && (
                 <button type="button" title="Chord diagrams" aria-label="Toggle chord diagrams"
@@ -4525,12 +4537,11 @@ export default function SongEditor({
           {/* Stage Tempo / Capo: the Key line (their usual home) is hidden while
               presenting, so they open here, under the header — phones get the
               same bottom sheet as everywhere else. */}
-          {(tempoPanelOpen || capoPickerOpen) && (
+          {tempoPanelOpen && (
             <div className="fixed inset-x-0 z-[3] pointer-events-none"
               style={{ top: presentHeaderH ?? 64, paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.6rem)" }}>
               <div className="relative w-fit pointer-events-auto">
-                {tempoPanelOpen && renderTempoPanel()}
-                {capoPickerOpen && renderCapoPicker()}
+                {renderTempoPanel(false)}
               </div>
             </div>
           )}
@@ -4786,80 +4797,52 @@ export default function SongEditor({
             </button>
           )}
           <span className="text-slate-300 dark:text-slate-600 max-sm:hidden">·</span>
-          {/* Key line — ONE row that never wraps: Key · Capo · Tempo (every song),
-              then ⚙ Quick Actions pinned right.
-              Phones: its own full-width line under the artist. */}
-          <div className="flex flex-1 min-w-0 flex-nowrap items-center gap-2 max-sm:basis-full" data-key-line>
-          <span className="flex min-w-0 flex-nowrap items-center gap-x-2 sm:gap-2">
-          <span className="flex items-center gap-1">
-            Key
-            <div className="relative">
-              <button type="button" onClick={() => { setKeyPickerOpen(o => !o); setCapoPickerOpen(false); }}
-                className="font-semibold text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/50 px-1.5 py-0.5 rounded-md transition-colors">
-                {song.key}
-              </button>
-              {keyPickerOpen && (
-                <div data-picker-popover onMouseDown={(e) => e.stopPropagation()} className="fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-50 sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-1 sm:z-30 sm:min-w-[300px] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl p-3">
-                  <div className="grid grid-cols-6 gap-1.5">
-                    {KEYS.map(k => (
-                      <button key={k} type="button"
-                        onMouseDown={(e) => { e.stopPropagation(); e.preventDefault(); handleTranspose(k); setKeyPickerOpen(false); }}
-                        className={"min-w-9 h-9 px-2 rounded-lg text-sm font-semibold transition-all " + (song.key === k ? SELECTED : "bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300")}>
-                        {k}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+          {/* Key line — Key · Capo · Tempo (every song), then ⚙ Quick Actions on
+              the right. One line where it fits; on narrow phones it wraps into
+              two groups: Key + Capo, then Tempo (with ⚙). Key and Capo are
+              "− value +" steppers; tapping a value opens the compact roller
+              anchored under it. Phones: its own full-width line under the artist. */}
+          <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-sm:basis-full" data-key-line>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-keycapo>
+          <span className="flex items-center gap-1.5">
+            <span>Key</span>
+            <Stepper label="Key" value={song.key} decLabel="Previous key" incLabel="Next key"
+              onDec={() => stepKey(-1)} onInc={() => stepKey(1)} open={keyPickerOpen} onOpen={() => openPicker("key")}>
+              {keyPickerOpen && !presenting && renderKeyPicker()}
+            </Stepper>
           </span>
-          {/* Same order on every song: Key · Capo · Tempo. */}
-          <span className="flex items-center gap-2">
-          <span className="text-slate-300 dark:text-slate-600">·</span>
-          {/* Capo stated ONCE: when set, the "Capo N · Play Y" pill IS
-              the control (tap to change); when unset, a compact "Capo" button to add
-              one. Both open the same wheel picker anchored here — no duplicate. */}
-          <div className="relative">
-            {(song.capo ?? 0) > 0 ? (
-              <button type="button" onClick={() => { setCapoPickerOpen(o => !o); setKeyPickerOpen(false); }}
-                title="Capo shifts the displayed chord shapes down; the sounding key is unchanged. Tap to change."
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full whitespace-nowrap bg-[#f3f0ff] dark:bg-[#2a2440]/50 text-[#6350ef] dark:text-[#c9bdfb] text-xs font-medium border border-[#e0d6fb] dark:border-[#2f2852] hover:bg-[#efe9fe] dark:hover:bg-[#2f2852]/50 transition-colors">
-                <span>Capo {song.capo}<span className="max-[331px]:hidden"> · Play {playKey(song.key, song.capo)}</span></span>
-              </button>
-            ) : (
-              <button type="button" onClick={() => { setCapoPickerOpen(o => !o); setKeyPickerOpen(false); }}
-                className="font-semibold text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/50 px-1.5 py-0.5 rounded-md transition-colors">
-                Capo
-              </button>
+          {/* Capo: − fret +, then "Play X" (the shapes the chart shows) when set. */}
+          <span className="flex items-center gap-1.5">
+            <span>Capo</span>
+            <Stepper label="Capo" value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
+              onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
+              decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
+              open={capoPickerOpen} onOpen={() => openPicker("capo")}>
+              {capoPickerOpen && !presenting && renderCapoPicker()}
+            </Stepper>
+            {hasCapo && (
+              <span data-play-key title="Capo shifts the displayed chord shapes down; the sounding key is unchanged."
+                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb]">Play {playKey(song.key, song.capo)}</span>
             )}
-            {capoPickerOpen && !presenting && renderCapoPicker()}
-          </div>
+          </span>
           </span>
           {/* Tempo shows on EVERY song, read view included — "🕒 Tempo" when the
               song has none — so the tempo/metronome panel is always one tap away.
               (A reader who can't edit the song changes only their own metronome;
               changeBpm saves for editors only.) */}
-          {(
-            <span className="flex items-center gap-2">
-              <span className="text-slate-300 dark:text-slate-600">·</span>
-              <div className="relative">
-                <button type="button" onClick={() => { setTempoPanelOpen(o => !o); setKeyPickerOpen(false); setCapoPickerOpen(false); }}
-                  title="Tempo & metronome"
-                  aria-label={song.bpm != null ? `Tempo ${song.bpm} BPM` : "Tempo"}
-                  // Capo songs: same size as the capo pill, regular weight, and
-                  // icon-only below 375px — wider than that the full "128 BPM"
-                  // still fits before 🔗 (at 361–374px it used to slide under it).
-                  // No-capo songs: as before.
-                  className={"inline-flex items-center gap-1 text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/50 px-1.5 py-0.5 rounded-md transition-colors whitespace-nowrap " + (hasCapo ? "text-xs font-normal" : "font-semibold")}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/></svg>
-                  <span className={hasCapo ? "max-[375px]:hidden" : undefined}>{song.bpm != null ? `${song.bpm} BPM` : "Tempo"}</span>
-                </button>
-                {tempoPanelOpen && !presenting && renderTempoPanel()}
-              </div>
-            </span>
-          )}
+          <span className="flex items-center gap-2" data-tempo-group>
+            <div className="relative">
+              <button type="button" onClick={() => openPicker("tempo")}
+                title="Tempo & metronome" aria-expanded={tempoPanelOpen}
+                aria-label={song.bpm != null ? `Tempo ${song.bpm} BPM` : "Tempo"}
+                className={"inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-[13px] font-bold tabular-nums text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap " + (tempoPanelOpen ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/></svg>
+                <span>{song.bpm != null ? `${song.bpm} BPM` : "Tempo"}</span>
+              </button>
+              {tempoPanelOpen && !presenting && renderTempoPanel()}
+            </div>
           </span>
-          {/* ⚙ Quick Actions — always pinned to the right end of this line. */}
+          {/* ⚙ Quick Actions — pinned to the right end of the (last) line. */}
           <span className="ml-auto shrink-0 flex items-center gap-1.5 print:hidden">
             {renderQuickActionsGear("h-8 w-8 sm:h-9 sm:w-9")}
           </span>
@@ -6378,20 +6361,25 @@ export default function SongEditor({
    that row's value — the ONLY output. It never re-centres from the `value` prop
    after mount, so committing can't fight the user's scroll. */
 const WHEEL_ITEM_H = 40;               // px per row
+const WHEEL_ITEM_H_SM = 30;            // compact roller (Key / Capo / Tempo popovers)
 const WHEEL_VISIBLE = 5;               // rows shown (odd → one centred)
-const WHEEL_PAD = WHEEL_ITEM_H * ((WHEEL_VISIBLE - 1) / 2);
 // `scrollend` fires exactly when scrolling (momentum + snap) fully settles — the
 // reliable "the wheel stopped here" signal. Where unsupported (older iOS/Safari),
 // we fall back to a debounced scroll timer.
 const HAS_SCROLLEND = typeof window !== "undefined" && "onscrollend" in window;
 
-function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
-  values: number[];
-  value: number;
-  onChange: (v: number) => void;
+// size "sm": the compact roller used by the Key / Capo / Tempo popovers —
+// same spin, fade, snap and tap-to-select, just smaller rows and text.
+function WheelPicker<T extends number | string>({ values, value, onChange, ariaLabel, width = 84, size = "md" }: {
+  values: T[];
+  value: T;
+  onChange: (v: T) => void;
   ariaLabel: string;
   width?: number;
+  size?: "md" | "sm";
 }) {
+  const ITEM_H = size === "sm" ? WHEEL_ITEM_H_SM : WHEEL_ITEM_H;
+  const PAD = ITEM_H * ((WHEEL_VISIBLE - 1) / 2);
   const scrollRef = useRef<HTMLDivElement>(null);
   const settleRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -6405,7 +6393,7 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
   const paint = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const frac = el.scrollTop / WHEEL_ITEM_H;
+    const frac = el.scrollTop / ITEM_H;
     const kids = el.children;
     const lo = clampIdx(Math.floor(frac) - 3);
     const hi = clampIdx(Math.ceil(frac) + 3);
@@ -6422,8 +6410,8 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
   const commit = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const idx = clampIdx(Math.round(el.scrollTop / WHEEL_ITEM_H));
-    const target = idx * WHEEL_ITEM_H;
+    const idx = clampIdx(Math.round(el.scrollTop / ITEM_H));
+    const target = idx * ITEM_H;
     if (Math.abs(el.scrollTop - target) > 0.5) el.scrollTop = target;  // hard snap
     const v = values[idx];
     if (v !== committedRef.current) { committedRef.current = v; onChange(v); }
@@ -6437,7 +6425,7 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTop = clampIdx(values.indexOf(value)) * WHEEL_ITEM_H;
+    el.scrollTop = clampIdx(values.indexOf(value)) * ITEM_H;
     committedRef.current = value;
     paint();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6495,9 +6483,9 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const centerY = rect.top + rect.height / 2;
-    const centerIdx = clampIdx(Math.round(el.scrollTop / WHEEL_ITEM_H));
-    const idx = clampIdx(centerIdx + Math.round((clientY - centerY) / WHEEL_ITEM_H));
-    el.scrollTo({ top: idx * WHEEL_ITEM_H, behavior: "smooth" });
+    const centerIdx = clampIdx(Math.round(el.scrollTop / ITEM_H));
+    const idx = clampIdx(centerIdx + Math.round((clientY - centerY) / ITEM_H));
+    el.scrollTo({ top: idx * ITEM_H, behavior: "smooth" });
     const v = values[idx];
     if (v !== committedRef.current) { committedRef.current = v; onChange(v); }
   };
@@ -6515,10 +6503,10 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
   const onPointerCancel = () => { startRef.current = null; };
 
   return (
-    <div className="relative select-none mx-auto" style={{ height: WHEEL_ITEM_H * WHEEL_VISIBLE, width }} aria-label={ariaLabel}>
+    <div className="relative select-none mx-auto" style={{ height: ITEM_H * WHEEL_VISIBLE, width }} aria-label={ariaLabel}>
       {/* centre selection band (behind the numbers) */}
       <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-0 rounded-lg bg-[#f3f0ff] dark:bg-[#2a2440]/50 border-y border-[#e0d6fb] dark:border-[#3a3358]"
-        style={{ height: WHEEL_ITEM_H }} />
+        style={{ height: ITEM_H }} />
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -6530,22 +6518,77 @@ function WheelPicker({ values, value, onChange, ariaLabel, width = 84 }: {
         style={{
           scrollbarWidth: "none",
           scrollSnapType: "y mandatory",
-          paddingTop: WHEEL_PAD,
-          paddingBottom: WHEEL_PAD,
+          paddingTop: PAD,
+          paddingBottom: PAD,
           WebkitOverflowScrolling: "touch",
           WebkitMaskImage: "linear-gradient(to bottom, transparent, #000 32%, #000 68%, transparent)",
           maskImage: "linear-gradient(to bottom, transparent, #000 32%, #000 68%, transparent)",
         }}
       >
         {values.map((v) => (
-          <div key={v}
+          <div key={String(v)}
             className="flex items-center justify-center font-bold text-[#6350ef] dark:text-[#c9bdfb] tabular-nums will-change-transform cursor-pointer"
-            style={{ height: WHEEL_ITEM_H, scrollSnapAlign: "center", fontSize: 22 }}>
+            style={{ height: ITEM_H, scrollSnapAlign: "center", fontSize: size === "sm" ? 17 : 22 }}>
             {v}
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+/* ─── Key / Capo / Tempo: stepper + compact roller popover ─────────────────
+   RollerPopover — a small card anchored UNDER the tapped value on every screen
+   (no bottom sheet / centred modal; the song stays visible). Centred on the
+   anchor, then nudged back inside the viewport. Marked data-picker-popover so
+   the shared outside-click close ignores taps inside it. */
+function RollerPopover({ title, children, anchored = true }: { title?: React.ReactNode; children: React.ReactNode; anchored?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !anchored) return;
+    const r = el.getBoundingClientRect();
+    const m = 8;
+    const shift = r.left < m ? m - r.left : r.right > window.innerWidth - m ? window.innerWidth - m - r.right : 0;
+    if (shift) el.style.transform = `translateX(calc(-50% + ${shift}px))`;
+  }, [anchored]);
+  return (
+    <div ref={ref} data-picker-popover data-roller-popover onMouseDown={(e) => e.stopPropagation()}
+      style={anchored ? { transform: "translateX(-50%)" } : undefined}
+      className={(anchored ? "absolute left-1/2 top-full mt-1.5 z-50 " : "relative ") +
+        "w-max rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl shadow-slate-900/10 dark:shadow-black/40 p-2"}>
+      {title && <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-center mb-1 whitespace-nowrap">{title}</div>}
+      {children}
+    </div>
+  );
+}
+
+/* Stepper — "− value +" in the app's slate pill with purple value. − / + nudge;
+   tapping the value opens the roller (children = the popover). */
+function Stepper({ label, value, valueText, onDec, onInc, onOpen, open, decLabel, incLabel, decDisabled, incDisabled, compact = false, children }: {
+  label: string; value: React.ReactNode; valueText?: string; onDec: () => void; onInc: () => void; onOpen: () => void; open: boolean;
+  decLabel: string; incLabel: string; decDisabled?: boolean; incDisabled?: boolean; compact?: boolean; children?: React.ReactNode;
+}) {
+  const h = compact ? "h-7" : "h-8";
+  const btn = "w-7 h-full shrink-0 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] active:bg-slate-200/70 dark:active:bg-slate-700/70 transition-colors disabled:opacity-30 disabled:pointer-events-none";
+  return (
+    <span className="relative inline-flex shrink-0">
+      <span role="group" aria-label={label} data-stepper={label.toLowerCase()}
+        className={"tap-vert inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800/80 transition-shadow " + h + (open ? " ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+        <button type="button" aria-label={decLabel} onClick={onDec} disabled={decDisabled} className={btn}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        </button>
+        <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} data-stepper-value
+          aria-label={`${label}: ${valueText ?? (typeof value === "string" || typeof value === "number" ? value : "")} — tap to choose`}
+          className={"min-w-[1.9rem] px-1 h-full rounded-md text-[13px] font-bold tabular-nums whitespace-nowrap text-[#6350ef] dark:text-[#b3a3ff] hover:bg-white/70 dark:hover:bg-slate-700/60 transition-colors"}>
+          {value}
+        </button>
+        <button type="button" aria-label={incLabel} onClick={onInc} disabled={incDisabled} className={btn}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        </button>
+      </span>
+      {children}
+    </span>
   );
 }
 
@@ -6563,7 +6606,7 @@ const BPM_MAX = 300;
 const BPM_DEFAULT = 120;
 const clampBpm = (n: number) => Math.max(BPM_MIN, Math.min(BPM_MAX, n));
 const BPM_VALUES = Array.from({ length: BPM_MAX - BPM_MIN + 1 }, (_, i) => BPM_MIN + i);
-const CAPO_VALUES = [0, 1, 2, 3, 4, 5, 6, 7];
+const CAPO_VALUES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 // Minimal structural type for the Screen Wake Lock sentinel — avoids depending
 // on lib.dom's WakeLock types, which aren't present in all TS configs.
@@ -7041,7 +7084,8 @@ function SoundToggle({ silent, onChange, variant }: {
 /* TempoPanel — pure UI. Wheel + play/stop, both driving SHARED state passed in.
    No audio here: sound lives in useMetronome above the popover, so closing the
    panel never stops playback. */
-function TempoPanel({ bpm, playing, onBpmChange, onToggle, metronome, silent, onSilentChange, timeSignature, onTimeSignatureChange }: {
+function TempoPanel({ bpm, playing, onBpmChange, onToggle, metronome, silent, onSilentChange, timeSignature, onTimeSignatureChange, anchored = true }: {
+  anchored?: boolean;
   bpm: number;
   playing: boolean;
   onBpmChange: (bpm: number) => void;
@@ -7053,13 +7097,12 @@ function TempoPanel({ bpm, playing, onBpmChange, onToggle, metronome, silent, on
   onTimeSignatureChange: (ts: string) => void;
 }) {
   return (
-    <div data-picker-popover onMouseDown={(e) => e.stopPropagation()}
-      className="fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-50 sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-1 sm:z-30 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl p-3">
+    <RollerPopover anchored={anchored}>
       <div className="flex items-center gap-3 px-1">
         {/* Rolling wheel IS the BPM control. Its centred value drives the shared
             tempo; the metronome reads it live. */}
         <div className="text-center">
-          <WheelPicker values={BPM_VALUES} value={bpm} onChange={onBpmChange} ariaLabel="Beats per minute" />
+          <WheelPicker values={BPM_VALUES} value={bpm} onChange={onBpmChange} ariaLabel="Beats per minute" size="sm" width={64} />
           <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-0.5">BPM</div>
         </div>
         <button type="button" aria-pressed={playing}
@@ -7093,7 +7136,7 @@ function TempoPanel({ bpm, playing, onBpmChange, onToggle, metronome, silent, on
       {/* Same beat bar as present mode — lets the user confirm the visual pulse
           while dialling in the tempo, including with Sound off. */}
       <BeatBar metronome={metronome} playing={playing} beats={beatsPerBar(timeSignature)} variant="pill" className="mt-2.5 px-1" />
-    </div>
+    </RollerPopover>
   );
 }
 
