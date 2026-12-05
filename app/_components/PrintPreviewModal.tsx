@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { ChordDiagramSheet, preloadChordData } from "@/app/_components/ChordDiagrams";
 import { uniqueChordSymbols } from "@/lib/chords/diagrams";
+import ChordLyricFlow from "@/app/_components/ChordLyricFlow";
 import { setPrintDiagramInstrument, usePrintDiagramInstrument, withPrintInstrument } from "@/lib/diagramInstrument";
-import { CHORD_FONT_CLAMP, LYRIC_FONT_CLAMP, buildChordLine, capoChord, capoChords, chunkSectionsForColumns, playKey, getEffectiveStyle, getSectionColorKey, getSectionStyleKey, type SectionStyles, type Song, type Settings } from "@/lib/song";
+import { CHORD_FONT_CLAMP, LYRIC_FONT_CLAMP, capoChord, capoChords, chunkSectionsForColumns, playKey, getEffectiveStyle, getSectionColorKey, getSectionStyleKey, type SectionStyles, type Song, type Settings } from "@/lib/song";
 
 const FONT_CSS: Record<string, string> = {
   system: "ui-sans-serif, system-ui, -apple-system, sans-serif",
@@ -14,7 +15,6 @@ const FONT_CSS: Record<string, string> = {
   serif:  "ui-serif, Georgia, Cambria, 'Times New Roman', serif",
 };
 
-const MONO_FAMILY = "ui-monospace, Menlo, Consolas, 'Courier New', monospace";
 
 type Props = {
   /** Single-song preview (song editor ⚙ → Print). */
@@ -329,19 +329,15 @@ function PaperContent({ song, settings, sectionStyles, cols, paperW, paperH }: {
               </div>
               )}
               {block.lines.map((line) => (
-                <div key={line.id} style={{ marginBottom: "0.05em", overflow: "hidden", width: "100%", breakInside: "avoid", pageBreakInside: "avoid" }}>
-                  {showChords && line.chords.length > 0 && (
-                    <pre style={{
-                      margin: 0, fontFamily: MONO_FAMILY,
-                      fontSize: CHORD_FONT_CLAMP, fontWeight: 700,
-                      color: chordColor, lineHeight: 1.3, whiteSpace: "pre", overflow: "hidden", width: "100%",
-                    }}>
-                      {buildChordLine(capoChords(line.chords, song.key, song.capo), line.lyric)}
-                    </pre>
-                  )}
-                  <div style={{ fontSize: LYRIC_FONT_CLAMP, whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "break-word", lineHeight: 1.4, minHeight: `${fontSize * 1.4}px`, overflow: "hidden", fontFamily: MONO_FAMILY, width: "100%" }}>
-                    {line.lyric || " "}
-                  </div>
+                <div key={line.id} style={{ marginBottom: "0.05em", width: "100%", breakInside: "avoid", pageBreakInside: "avoid" }}>
+                  <ChordLyricFlow
+                    chords={showChords && line.chords.length > 0 ? capoChords(line.chords, song.key, song.capo) : null}
+                    lyric={line.lyric}
+                    chordColor={chordColor}
+                    chordFontSize={CHORD_FONT_CLAMP}
+                    lyricFontSize={LYRIC_FONT_CLAMP}
+                    minLyricHeight={`${fontSize * 1.4}px`}
+                  />
                 </div>
               ))}
             </div>

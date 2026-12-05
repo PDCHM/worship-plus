@@ -15,13 +15,14 @@
 // page is embedded as a JPEG in a minimal hand-written PDF.
 
 import { readableColor } from "@/lib/contrast";
+import { chordFlowUnits, pieceText } from "@/lib/chordFlow";
 import {
   loadGuitarDb, loadTonal, guitarShapeFrom, pianoVoicingFrom, pitchClass, uniqueChordSymbols,
   type GuitarShape, type PianoVoicing,
 } from "@/lib/chords/diagrams";
 import {
-  buildChordLine, capoChord, capoChords, displayWidth, getEffectiveStyle, getSectionColorKey, getSectionStyleKey,
-  playKey, printColumnChars, wrapChordLinePairs,
+  capoChord, capoChords, displayWidth, getEffectiveStyle, getSectionColorKey, getSectionStyleKey,
+  playKey,
   type SectionStyles, type Settings, type Song,
 } from "@/lib/song";
 
@@ -65,7 +66,6 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
   const contentW = pageW - MARGIN * 2;
   const gap = cols === 3 ? 24 : 32;
   const colW = (contentW - gap * (cols - 1)) / cols;
-  const colChars = printColumnChars(fs, cols, layout, orientation);
 
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(pageW * SCALE);
@@ -73,9 +73,10 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  // One monospace cell; never wider than the column allows.
+  // One monospace cell; lines wrap between words to fit the column.
   ctx.font = `${fs}px ${MONO}`;
-  const cell = Math.min(ctx.measureText("0").width || fs * 0.6, colW / colChars);
+  const cell = ctx.measureText("0").width || fs * 0.6;
+  const maxCells = Math.max(4, Math.floor(colW / cell));
 
   const pages: Op[][] = [];
   let page: Op[] = [];
@@ -93,26 +94,42 @@ export async function buildPrintPdf(songs: Song[], settings: Settings, sectionSt
     const color = colorMap[getSectionColorKey(section.label)];
     const chordColor = readableColor(
       getEffectiveStyle(getSectionStyleKey(section.label), sectionStyles.styles).chordColor, "#ffffff");
+    // Word-anchored chords (lib/chordFlow, same model as the print DOM): a
+    // line wraps between words, each chord travelling with its word.
     const lineBlocks: Block[] = section.lines.map((line) => {
       const hasChords = showChords && line.chords.length > 0;
-      const segs = wrapChordLinePairs(
-        hasChords ? buildChordLine(capoChords(line.chords, song.key, song.capo), line.lyric) : "",
-        line.lyric, colChars);
-      const rows: { chord: boolean; text: string; h: number }[] = [];
-      for (const seg of segs) {
-        if (hasChords && seg.chords.trim() !== "") rows.push({ chord: true, text: seg.chords, h: fs * 1.3 });
-        rows.push({ chord: false, text: seg.lyric, h: fs * 1.4 });
+      const units = chordFlowUnits(hasChords ? capoChords(line.chords, song.key, song.capo) : [], line.lyric);
+      type Item = { x: number; text: string; chord: string | null };
+      const vls: { chordRow: boolean; items: Item[] }[] = [{ chordRow: false, items: [] }];
+      let x = 0;
+      for (const u of units) {
+        const uw = u.pieces.reduce((n, pc) => n + Math.max(displayWidth(pc.text), pc.chord ? displayWidth(pc.chord) + 1 : 0), 0);
+        const sw = displayWidth(u.sep);
+        let vl = vls[vls.length - 1];
+        if (vl.items.length && x + sw + uw > maxCells) { vl = { chordRow: false, items: [] }; vls.push(vl); x = 0; }
+        else x += sw;
+        for (const [pi, pc] of u.pieces.entries()) {
+          vl.items.push({ x, text: pieceText(u.pieces, pi), chord: pc.chord });
+          if (pc.chord) vl.chordRow = true;
+          x += Math.max(displayWidth(pc.text), pc.chord ? displayWidth(pc.chord) + 1 : 0);
+        }
       }
-      const h = rows.reduce((n, r) => n + r.h, 0) + fs * 0.05;
+      const h = vls.reduce((n, vl) => n + (vl.chordRow ? fs * 1.3 : 0) + fs * 1.4, 0) + fs * 0.05;
       return {
         h,
-        draw: (c, x, y) => {
+        draw: (c, x0, y) => {
           let yy = y;
-          for (const r of rows) {
-            c.fillStyle = r.chord ? chordColor : "#000";
-            c.font = `${r.chord ? "700 " : ""}${fs}px ${MONO}`;
-            drawGrid(c, r.text, x, yy + r.h / 2);
-            yy += r.h;
+          for (const vl of vls) {
+            if (vl.chordRow) {
+              c.fillStyle = chordColor;
+              c.font = `700 ${fs}px ${MONO}`;
+              for (const it of vl.items) if (it.chord) drawGrid(c, it.chord, x0 + it.x * cell, yy + fs * 0.65);
+              yy += fs * 1.3;
+            }
+            c.fillStyle = "#000";
+            c.font = `${fs}px ${MONO}`;
+            for (const it of vl.items) drawGrid(c, it.text, x0 + it.x * cell, yy + fs * 0.7);
+            yy += fs * 1.4;
           }
         },
       };
