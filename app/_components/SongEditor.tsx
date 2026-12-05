@@ -4798,28 +4798,28 @@ export default function SongEditor({
           )}
           <span className="text-slate-300 dark:text-slate-600 max-sm:hidden">·</span>
           {/* Key line — Key · Capo · Tempo (every song), then ⚙ Quick Actions on
-              the right. One line where it fits; on narrow phones it wraps into
-              two groups: Key + Capo, then Tempo (with ⚙). Key and Capo are
-              "− value +" steppers; tapping a value opens the compact roller
-              anchored under it. Phones: its own full-width line under the artist. */}
-          <div className={"flex flex-1 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-sm:basis-full" + (hasCapo ? " max-[340px]:gap-x-2" : "")} data-key-line>
-          {/* ≤340px (e.g. 320px phones) WITH a capo: tighter gaps and −/+
-              buttons, and the "Play X" label drops under the Capo stepper, so
-              Key and Capo stay together on line 1. Wider screens and no-capo
-              songs are unchanged. */}
-          <span className={"flex flex-wrap items-center gap-x-3 gap-y-1.5" + (hasCapo ? " max-[340px]:items-start max-[340px]:gap-x-2" : "")} data-keycapo>
-          <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:gap-1 max-[340px]:h-8" : "")}>
+              the right. One line where it fits; when it doesn't, Tempo wraps to
+              a second line while ⚙ stays pinned at the right of line 1. Key and
+              Capo are "− value +" steppers; tapping a value opens the compact
+              roller anchored under it. Phones: its own full-width line under the
+              artist, with slightly tighter gaps / value cells / −+ buttons. */}
+          <div className="flex flex-1 min-w-0 items-start sm:items-center gap-x-2 sm:gap-x-3 max-sm:basis-full" data-key-line>
+          <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5">
+          {/* ≤340px (e.g. 320px phones) WITH a capo: the "Play X" label drops
+              under the Capo stepper, so Key and Capo stay together on line 1. */}
+          <span className={"flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5" + (hasCapo ? " max-[340px]:items-start" : "")} data-keycapo>
+          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-[340px]:h-8" : "")}>
             <span>Key</span>
-            <Stepper label="Key" tight={hasCapo} value={song.key} decLabel="Previous key" incLabel="Next key"
+            <Stepper label="Key" value={song.key} decLabel="Previous key" incLabel="Next key"
               onDec={() => stepKey(-1)} onInc={() => stepKey(1)} open={keyPickerOpen} onOpen={() => openPicker("key")}>
               {keyPickerOpen && !presenting && renderKeyPicker()}
             </Stepper>
           </span>
           {/* Capo: − fret +, then "Play X" (the shapes the chart shows) when set. */}
-          <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:items-start max-[340px]:gap-1" : "")}>
+          <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-[340px]:items-start" : "")}>
             <span className={hasCapo ? "max-[340px]:h-8 max-[340px]:flex max-[340px]:items-center" : undefined}>Capo</span>
             <span className={"flex items-center gap-1.5" + (hasCapo ? " max-[340px]:flex-col max-[340px]:gap-0.5" : "")}>
-            <Stepper label="Capo" tight={hasCapo} value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
+            <Stepper label="Capo" value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
               onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
               decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
               open={capoPickerOpen} onOpen={() => openPicker("capo")}>
@@ -4841,14 +4841,15 @@ export default function SongEditor({
               <button type="button" onClick={() => openPicker("tempo")}
                 title="Tempo & metronome" aria-expanded={tempoPanelOpen}
                 aria-label={song.bpm != null ? `Tempo ${song.bpm} BPM` : "Tempo"}
-                className={"inline-flex items-center gap-1 h-8 px-2.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-[13px] font-bold tabular-nums text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap " + (tempoPanelOpen ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
+                className={"inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-full bg-slate-100 dark:bg-slate-800/80 text-[13px] font-bold tabular-nums text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap " + (tempoPanelOpen ? "ring-1 ring-[#c9bdfb] dark:ring-[#4b3f80]" : "")}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 13.8"/></svg>
                 <span>{song.bpm != null ? `${song.bpm} BPM` : "Tempo"}</span>
               </button>
               {tempoPanelOpen && !presenting && renderTempoPanel()}
             </div>
           </span>
-          {/* ⚙ Quick Actions — pinned to the right end of the (last) line. */}
+          </div>
+          {/* ⚙ Quick Actions — pinned to the right end of line 1. */}
           <span className="ml-auto shrink-0 flex items-center gap-1.5 print:hidden">
             {renderQuickActionsGear("h-8 w-8 sm:h-9 sm:w-9")}
           </span>
@@ -6571,12 +6572,12 @@ function RollerPopover({ title, children, anchored = true }: { title?: React.Rea
 
 /* Stepper — "− value +" in the app's slate pill with purple value. − / + nudge;
    tapping the value opens the roller (children = the popover). */
-function Stepper({ label, value, valueText, tight = false, onDec, onInc, onOpen, open, decLabel, incLabel, decDisabled, incDisabled, compact = false, children }: {
-  label: string; value: React.ReactNode; valueText?: string; tight?: boolean; onDec: () => void; onInc: () => void; onOpen: () => void; open: boolean;
+function Stepper({ label, value, valueText, onDec, onInc, onOpen, open, decLabel, incLabel, decDisabled, incDisabled, compact = false, children }: {
+  label: string; value: React.ReactNode; valueText?: string; onDec: () => void; onInc: () => void; onOpen: () => void; open: boolean;
   decLabel: string; incLabel: string; decDisabled?: boolean; incDisabled?: boolean; compact?: boolean; children?: React.ReactNode;
 }) {
   const h = compact ? "h-7" : "h-8";
-  const btn = (tight ? "w-7 max-[340px]:w-6" : "w-7") + " h-full shrink-0 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] active:bg-slate-200/70 dark:active:bg-slate-700/70 transition-colors disabled:opacity-30 disabled:pointer-events-none";
+  const btn = (compact ? "w-7" : "w-7 max-sm:w-[26px]") + " h-full shrink-0 flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:text-[#6350ef] dark:hover:text-[#b3a3ff] active:bg-slate-200/70 dark:active:bg-slate-700/70 transition-colors disabled:opacity-30 disabled:pointer-events-none";
   return (
     <span className="relative inline-flex shrink-0">
       <span role="group" aria-label={label} data-stepper={label.toLowerCase()}
@@ -6586,7 +6587,7 @@ function Stepper({ label, value, valueText, tight = false, onDec, onInc, onOpen,
         </button>
         <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} data-stepper-value
           aria-label={`${label}: ${valueText ?? (typeof value === "string" || typeof value === "number" ? value : "")} — tap to choose`}
-          className={"min-w-[1.9rem] px-1 h-full rounded-md text-[13px] font-bold tabular-nums whitespace-nowrap text-[#6350ef] dark:text-[#b3a3ff] hover:bg-white/70 dark:hover:bg-slate-700/60 transition-colors"}>
+          className={(compact ? "min-w-[1.9rem] px-1" : "min-w-[1.9rem] px-1 max-sm:min-w-[1.4rem] max-sm:px-0.5") + " h-full rounded-md text-[13px] font-bold tabular-nums whitespace-nowrap text-[#6350ef] dark:text-[#b3a3ff] hover:bg-white/70 dark:hover:bg-slate-700/60 transition-colors"}>
           {value}
         </button>
         <button type="button" aria-label={incLabel} onClick={onInc} disabled={incDisabled} className={btn}>
