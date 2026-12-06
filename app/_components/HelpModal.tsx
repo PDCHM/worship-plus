@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 
 /* HelpModal — a scannable icon legend, not a tutorial: one line per control.
    Every glyph below is COPIED from the component that actually renders it
-   (Library, SongEditor, AddSongSheet, PhotoImportModal), so the legend can't
+   (Library, SongEditor, AddSongSheet, PhotoImportModal, FoldersView,
+   SetlistShareSheet), so the legend can't
    drift into describing buttons that don't exist. When a control's look or
    place changes in the app, update its row here too. Display only — this file has
    no logic and no callbacks beyond onClose. */
@@ -182,6 +183,28 @@ const ICON = {
       <svg width="11" height="11" {...S} strokeWidth={2.6}><polyline points="6 9 12 15 18 9" /></svg>
     </span>
   ),
+  // Setlist header Share button (FoldersView).
+  share: (
+    <svg width="16" height="16" {...S} strokeWidth={2.2}>
+      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" /><polyline points="16 6 12 2 8 6" /><line x1="12" y1="2" x2="12" y2="15" />
+    </svg>
+  ),
+  // Share sheet rows (SetlistShareSheet): Send preview / Send a copy / Share with team.
+  sharePreview: (
+    <svg width="17" height="17" {...S} strokeWidth={1.8}>
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  ),
+  shareCopy: (
+    <svg width="17" height="17" {...S} strokeWidth={1.8}>
+      <rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  ),
+  shareTeam: (
+    <svg width="17" height="17" {...S} strokeWidth={1.8}>
+      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  ),
   // Static snapshot of the beat bar, drawn mid-downbeat.
   beatBar: (
     <span className="flex items-center gap-[3px]" aria-hidden>
@@ -199,7 +222,8 @@ const chip = (label: string) => (
 );
 
 type Row = { icon: ReactNode; text: string };
-type Group = { title: string; rows: Row[] };
+// intro: optional line under the heading. tip: optional callout under the rows.
+type Group = { title: string; intro?: ReactNode; rows: Row[]; tip?: string };
 
 const GROUPS: Group[] = [
   {
@@ -253,6 +277,24 @@ const GROUPS: Group[] = [
       { icon: chip("Hold"), text: "Long-press a chord for more: Edit, Duplicate, Delete. Deleted a chord by mistake? Tap Undo." },
     ],
   },
+  {
+    title: "Sharing a setlist",
+    intro: (
+      <>
+        Tap{" "}
+        <span className="inline-flex items-center gap-1 align-middle px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold">
+          <span aria-hidden className="[&>svg]:w-3 [&>svg]:h-3">{ICON.share}</span>Share
+        </span>{" "}
+        on a setlist — three ways to share:
+      </>
+    ),
+    rows: [
+      { icon: ICON.sharePreview, text: "Send preview — a read-only link anyone can open (song list + keys, no account needed). For \"here's what we're playing.\"" },
+      { icon: ICON.shareCopy, text: "Send a copy (.worship) — gives someone their own editable copy in Worship+. It won't stay in sync with yours." },
+      { icon: ICON.shareTeam, text: "Share with team — the setlist shows up for everyone on the team, live; your changes appear for all of them. Tick several teams to share with more than one." },
+    ],
+    tip: "Copy = their own version to change. Team = one setlist everyone works on together.",
+  },
 ];
 
 export default function HelpModal({ onClose }: { onClose: () => void }) {
@@ -288,10 +330,13 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
 
         <div className="px-5 py-4 space-y-5">
           {GROUPS.map((group) => (
-            <section key={group.title}>
+            <section key={group.title} data-help-group={group.title}>
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                 {group.title}
               </h2>
+              {group.intro && (
+                <p data-help-intro className="text-sm text-slate-700 dark:text-slate-200 leading-snug mb-2">{group.intro}</p>
+              )}
               <ul className="space-y-1">
                 {group.rows.map((row, i) => (
                   <li key={i} className="flex items-center gap-3">
@@ -305,6 +350,12 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
                   </li>
                 ))}
               </ul>
+              {group.tip && (
+                <p data-help-tip className="mt-2 flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/60 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 leading-snug">
+                  <span aria-hidden className="font-bold shrink-0">Tip</span>
+                  <span>{group.tip}</span>
+                </p>
+              )}
             </section>
           ))}
         </div>
