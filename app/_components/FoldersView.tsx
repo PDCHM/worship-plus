@@ -2,6 +2,7 @@
 
 import { FREE_MODEL } from "@/lib/flags";
 import { backdropDismiss } from "@/lib/backdropDismiss";
+import { folderTeamIds } from "@/lib/setlistTeams";
 import { useKeyboardViewport, keyboardSheetStyles } from "@/lib/useKeyboardViewport";
 import { useEffect, useRef, useState } from "react";
 import type { Song } from "@/lib/song";
@@ -49,6 +50,19 @@ export type SetlistEvent = {
 // with it (enforced by the database too). Teams where they're a plain member
 // still appear for names/badges but aren't offered as share targets.
 export type TeamOption = { id: string; name: string; canPost?: boolean };
+
+// The setlist's team label everywhere (chip, badge, row): "Personal", the
+// team's name, or "<first team> +N" when it's shared with several.
+// Split so a narrow chip can truncate the name but always show "+N".
+function teamsLabelParts(ids: string[], teams?: { id: string; name: string }[]): { name: string; more: string } {
+  if (!ids.length) return { name: "Personal", more: "" };
+  return { name: teams?.find((t) => t.id === ids[0])?.name ?? "Team", more: ids.length > 1 ? `+${ids.length - 1}` : "" };
+}
+function teamsLabel(ids: string[], teams?: { id: string; name: string }[]): string {
+  if (!ids.length) return "Personal";
+  const first = teams?.find((t) => t.id === ids[0])?.name ?? "Team";
+  return ids.length === 1 ? first : `${first} +${ids.length - 1}`;
+}
 
 // "My Versions" box items — shape defined with the display logic.
 export type { MyVersionItem } from "@/lib/privateVersions";
@@ -98,6 +112,9 @@ export type FoldersViewProps = {
   // Opens the setlist's Share sheet (preview link, .worship copy, teams).
   // Without it the header's share button copies the preview link, as before.
   onShareSetlist?: (folderId: string) => void;
+  // Opens the multi-team picker for a setlist (same one as Share → Share with
+  // team). The team chip, its "Change" and the row menu all use it.
+  onPickSetlistTeams?: (folderId: string) => void;
   // Whether the current user may edit this folder/setlist. False for a plain
   // team member viewing a shared team setlist — mutating controls are hidden.
   // RLS is the real gate; this is UI convenience.
@@ -242,11 +259,16 @@ async function deliverIcs(ics: string, setlistName: string): Promise<void> {
 /* Delete-setlist confirm copy. A TEAM setlist says plainly that it goes for
    the whole team, not just you, and can't be undone. */
 function setlistDeleteCopy(f: Folder, teams?: { id: string; name: string }[]): { title: string; message: string } {
-  if (f.groupId) {
-    const team = teams?.find((t) => t.id === f.groupId)?.name;
+  const ids = folderTeamIds(f);
+  if (ids.length) {
+    const names = ids.map((id) => teams?.find((t) => t.id === id)?.name).filter(Boolean).map((n) => `"${n}"`);
+    const several = ids.length > 1;
+    const who = names.length === ids.length && names.length
+      ? names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+      : several ? `all ${ids.length} teams` : "the team";
     return {
-      title: "Delete for the whole team?",
-      message: `"${f.name}" will be deleted for everyone on ${team ? `"${team}"` : "the team"}, not just you. Its song order and schedule go with it. This can't be undone. Songs stay in their owners' libraries.`,
+      title: several ? "Delete for every team?" : "Delete for the whole team?",
+      message: `"${f.name}" will be deleted for everyone on ${who}, not just you. Its song order and schedule go with it. This can't be undone. Songs stay in their owners' libraries.`,
     };
   }
   return { title: "Delete setlist?", message: `Delete setlist "${f.name}"? This can't be undone.` };
@@ -320,7 +342,7 @@ export function SearchField({ value, onChange, placeholder, label }: {
 }
 
 function Overview({
-  folders, folderSongs, teams, onNavigate, onCreate, onRename, onDelete, showToast, currentUserId, onMoveToTeam,
+  folders, folderSongs, teams, onNavigate, onCreate, onRename, onDelete, showToast, currentUserId, onPickSetlistTeams,
   canUseSetlists, onRequireUpgrade, tab, loadError, onRetryLoad, retryingLoad, canDeleteFolder,
 }: FoldersViewProps) {
   // Which overview sections to show — driven by the bottom-nav tab. undefined
@@ -382,7 +404,7 @@ function Overview({
     if (!ad && bd) return 1;
     return (ad.localeCompare(bd) * dir) || a.name.localeCompare(b.name);
   };
-  const teamName = (f: Folder) => (f.groupId ? teams.find((t) => t.id === f.groupId)?.name ?? "" : "");
+  const teamName = (f: Folder) => (folderTeamIds(f).length ? teamsLabel(folderTeamIds(f), teams) : "");
   // Personal setlists PLUS the ones I own and have shared with a team (sharing
   // doesn't move a setlist out of my list — it gets a "Team: …" badge).
   // Teammates' team setlists stay under Teams → team → Setlists only.
@@ -583,7 +605,7 @@ function Overview({
                   onRename={(name) => onRename(f.id, name).then(() => showToast("Renamed"))}
                   onDelete={canDeleteFolder(f) ? () => askDeleteSetlist(f) : undefined}
                   teams={teams}
-                  onMoveToTeam={f.ownerId === currentUserId ? (gid) => onMoveToTeam(f.id, gid) : undefined}
+                  onPickTeams={f.ownerId === currentUserId && onPickSetlistTeams ? () => onPickSetlistTeams(f.id) : undefined}
                 />
               ))}
             </div>
@@ -601,7 +623,7 @@ function Overview({
                   onRename={(name) => onRename(f.id, name).then(() => showToast("Renamed"))}
                   onDelete={canDeleteFolder(f) ? () => askDeleteSetlist(f) : undefined}
                   teams={teams}
-                  onMoveToTeam={f.ownerId === currentUserId ? (gid) => onMoveToTeam(f.id, gid) : undefined}
+                  onPickTeams={f.ownerId === currentUserId && onPickSetlistTeams ? () => onPickSetlistTeams(f.id) : undefined}
                 />
               ))}
             </div>
@@ -960,7 +982,7 @@ function useRowDragReorder(items: Song[], onCommit: (orderedSongIds: string[]) =
 function SetlistDetail({
   folder, currentSongs, folderSongs, cachedSongIds, onNavigate, onRename, onDelete,
   onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist, onShareSetlist,
-  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onMoveToTeam, onOpenTeam, canEditFolder, canDeleteFolder,
+  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onPickSetlistTeams, onOpenTeam, canEditFolder, canDeleteFolder,
   songLinks, onAddLink, onUpdateLink, onDeleteLink, onReorderLinks, canEditSong, online, sharedSongsReady, privateVersionFor,
   myVersionsFor, presenterToggleReady, onMyVersion,
 }: { folder: Folder; currentSongs: Song[] } & FoldersViewProps) {
@@ -1035,11 +1057,8 @@ function SetlistDetail({
         <SetlistDatePill date={folder.date ?? null} canEdit={canEdit}
           onChange={(d) => onUpdateDate(folder.id, d)} />
         <div className="ml-auto min-w-0 flex justify-end">
-          {isOwner ? (
-            <TeamSelectChip currentGroupId={folder.groupId ?? null} teams={teams} onMoveToTeam={(gid) => onMoveToTeam(folder.id, gid)} onOpenTeam={onOpenTeam} />
-          ) : (
-            <TeamStaticPill currentGroupId={folder.groupId ?? null} teams={teams} onOpenTeam={onOpenTeam} />
-          )}
+          <SetlistTeamsControl teamIds={folderTeamIds(folder)} teams={teams} isOwner={isOwner}
+            onPick={onPickSetlistTeams ? () => onPickSetlistTeams(folder.id) : undefined} onOpenTeam={onOpenTeam} />
         </div>
       </div>
 
@@ -1598,7 +1617,7 @@ export function AddSongsModal({
 /* ─── ItemCard ────────────────────────────────────────────────────────────── */
 
 function ItemCard({
-  item, count, updated, onClick, onRename, onDelete, teams, onMoveToTeam, highlighted,
+  item, count, updated, onClick, onRename, onDelete, teams, onPickTeams, highlighted,
 }: {
   highlighted?: boolean;
   item: Folder;
@@ -1609,19 +1628,19 @@ function ItemCard({
   // Absent → no Delete item (e.g. a team setlist for a non-Leader/Co-leader).
   onDelete?: () => void;
   teams?: TeamOption[];
-  onMoveToTeam?: (groupId: string | null) => void;
+  // Owner only: opens the multi-team picker for this setlist.
+  onPickTeams?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [moveOpen, setMoveOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const canMove = !!onMoveToTeam && item.type === "setlist";
+  const canMove = !!onPickTeams && item.type === "setlist";
   const [nameVal, setNameVal] = useState(item.name);
 
   // The menu floats in a portal (FloatingMenu) so no card/list boundary can
   // clip it. Tapping another card's ⋯ counts as outside, so only one menu is
   // ever open.
   const menuBtnRef = useRef<HTMLButtonElement>(null);
-  const closeMenu = () => { setMenuOpen(false); setMoveOpen(false); };
+  const closeMenu = () => { setMenuOpen(false); };
 
   const commit = () => {
     if (nameVal.trim() && nameVal.trim() !== item.name) onRename(nameVal.trim());
@@ -1681,7 +1700,7 @@ function ItemCard({
         aria-label={`More options for ${item.name}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        onClick={(e) => { e.stopPropagation(); setMoveOpen(false); setMenuOpen((o) => !o); }}
+        onClick={(e) => { e.stopPropagation(); setMenuOpen((o) => !o); }}
         className="absolute top-2 right-2 w-6 h-6 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -1690,14 +1709,7 @@ function ItemCard({
       </button>
       {menuOpen && (
         <FloatingMenu anchorRef={menuBtnRef} onClose={closeMenu} label={`${item.name} options`}>
-          {moveOpen && canMove ? (
-            <TeamOptionList
-              currentGroupId={item.groupId ?? null}
-              teams={teams ?? []}
-              onPick={(gid) => { setMoveOpen(false); setMenuOpen(false); onMoveToTeam!(gid); }}
-            />
-          ) : (
-            <>
+          <>
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setRenaming(true); setNameVal(item.name); }}
@@ -1709,7 +1721,7 @@ function ItemCard({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={(e) => { e.stopPropagation(); setMoveOpen(true); }}
+                  onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onPickTeams!(); }}
                   className="w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
                 >
                   Share with team <span aria-hidden>›</span>
@@ -1724,8 +1736,7 @@ function ItemCard({
                   Delete
                 </button>
               )}
-            </>
-          )}
+          </>
         </FloatingMenu>
       )}
     </div>
@@ -1735,7 +1746,7 @@ function ItemCard({
 /* ─── ItemRow ─────────────────────────────────────────────────────────────── */
 
 function ItemRow({
-  item, count, updated, isLast, onClick, onRename, onDelete, teams, onMoveToTeam, highlighted,
+  item, count, updated, isLast, onClick, onRename, onDelete, teams, onPickTeams, highlighted,
 }: {
   highlighted?: boolean;
   item: Folder;
@@ -1747,19 +1758,19 @@ function ItemRow({
   // Absent → no Delete item (e.g. a team setlist for a non-Leader/Co-leader).
   onDelete?: () => void;
   teams?: TeamOption[];
-  onMoveToTeam?: (groupId: string | null) => void;
+  // Owner only: opens the multi-team picker for this setlist.
+  onPickTeams?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [moveOpen, setMoveOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [nameVal, setNameVal] = useState(item.name);
-  const canMove = !!onMoveToTeam && item.type === "setlist";
+  const canMove = !!onPickTeams && item.type === "setlist";
 
   // The menu floats in a portal (FloatingMenu) so no card/list boundary can
   // clip it. Tapping another row's ⋯ counts as outside, so only one menu is
   // ever open.
   const menuBtnRef = useRef<HTMLButtonElement>(null);
-  const closeMenu = () => { setMenuOpen(false); setMoveOpen(false); };
+  const closeMenu = () => { setMenuOpen(false); };
 
   const commit = () => {
     if (nameVal.trim() && nameVal.trim() !== item.name) onRename(nameVal.trim());
@@ -1816,7 +1827,7 @@ function ItemRow({
         aria-label={`More options for ${item.name}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        onClick={(e) => { e.stopPropagation(); setMoveOpen(false); setMenuOpen((o) => !o); }}
+        onClick={(e) => { e.stopPropagation(); setMenuOpen((o) => !o); }}
         className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -1825,14 +1836,7 @@ function ItemRow({
       </button>
       {menuOpen && (
         <FloatingMenu anchorRef={menuBtnRef} onClose={closeMenu} label={`${item.name} options`}>
-          {moveOpen && canMove ? (
-            <TeamOptionList
-              currentGroupId={item.groupId ?? null}
-              teams={teams ?? []}
-              onPick={(gid) => { setMoveOpen(false); setMenuOpen(false); onMoveToTeam!(gid); }}
-            />
-          ) : (
-            <>
+          <>
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setRenaming(true); setNameVal(item.name); }}
@@ -1844,7 +1848,7 @@ function ItemRow({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={(e) => { e.stopPropagation(); setMoveOpen(true); }}
+                  onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onPickTeams!(); }}
                   className="w-full flex items-center justify-between px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
                 >
                   Share with team <span aria-hidden>›</span>
@@ -1859,8 +1863,7 @@ function ItemRow({
                   Delete
                 </button>
               )}
-            </>
-          )}
+          </>
         </FloatingMenu>
       )}
     </div>
@@ -1940,50 +1943,19 @@ function SetlistDatePill({ date, canEdit, onChange }: {
 
 /* ─── Team selector (share setlist with a team) ──────────────────────────── */
 
-// Option list: "Personal only" (not shared) + each team, current selection checked.
-function TeamOptionList({ currentGroupId, teams, onPick }: {
-  currentGroupId: string | null;
-  teams: TeamOption[];
-  onPick: (groupId: string | null) => void;
-}) {
-  const opts: { id: string | null; name: string }[] = [
-    { id: null, name: "Personal only" },
-    ...teams.filter((t) => t.canPost !== false || t.id === currentGroupId).map((t) => ({ id: t.id, name: t.name })),
-  ];
-  return (
-    <div role="menu" aria-label="Share setlist with team">
-      {opts.map((o) => {
-        const selected = (o.id ?? null) === (currentGroupId ?? null);
-        return (
-          <button
-            key={o.id ?? "__personal"}
-            type="button"
-            role="menuitemradio"
-            aria-checked={selected}
-            onClick={(e) => { e.stopPropagation(); onPick(o.id); }}
-            className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
-          >
-            <span className="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-400">
-              {selected && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="20 6 9 17 4 12"/></svg>}
-            </span>
-            <span className="truncate">{o.name}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 // "Team: <name>" — marks a setlist I own that is shared with a team. Same single
 // setlist (no copy); it also appears under Teams → that team → Setlists.
 function SharedTeamBadge({ item, teams, className = "" }: { item: Folder; teams?: TeamOption[]; className?: string }) {
-  if (item.type !== "setlist" || !item.groupId) return null;
-  const name = teams?.find((t) => t.id === item.groupId)?.name ?? "team";
+  const ids = folderTeamIds(item);
+  if (item.type !== "setlist" || !ids.length) return null;
+  const parts = teamsLabelParts(ids, teams);
+  const all = ids.map((id) => teams?.find((t) => t.id === id)?.name ?? "team").join(", ");
   return (
-    <span title={`Shared with ${name}`}
+    <span title={`Shared with ${all}`}
       className={"inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-full bg-[#efe9fe] dark:bg-[#2a2440] text-[#6350ef] dark:text-[#b3a3ff] text-[11px] font-semibold " + className}>
       <TeamPeopleIcon />
-      <span className="truncate">Team: {name}</span>
+      <span className="truncate">Team: {parts.name}</span>
+      {parts.more && <span className="shrink-0">{parts.more}</span>}
     </span>
   );
 }
@@ -1992,75 +1964,59 @@ const TeamPeopleIcon = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
 );
 
-// Purple pill chip showing the current assignment; tap opens the option menu.
-// Esc + click-outside close; arrow-key navigation across options.
-function TeamSelectChip({ currentGroupId, teams, onMoveToTeam, onOpenTeam }: {
-  currentGroupId: string | null;
+// The setlist's team control (top of the setlist). Shows the real sharing
+// state — "Personal", the team, or "<team> +N" — and, for the owner, opens the
+// multi-team picker (the same one as Share → Share with team).
+//   • one team: the chip opens that team's members; "Change" opens the picker
+//   • several teams: the chip and "Change" both open the picker
+//   • not shared: the "Personal" chip opens the picker
+// Non-owners see the label only (tappable to the members of a single team).
+function SetlistTeamsControl({ teamIds, teams, isOwner, onPick, onOpenTeam }: {
+  teamIds: string[];
   teams: TeamOption[];
-  onMoveToTeam: (groupId: string | null) => void;
+  isOwner: boolean;
+  onPick?: () => void;
   onOpenTeam?: (groupId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const currentName = currentGroupId ? (teams.find((t) => t.id === currentGroupId)?.name ?? "Team") : "Personal only";
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setOpen(false); return; }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
-        if (!items.length) return;
-        const idx = items.indexOf(document.activeElement as HTMLButtonElement);
-        const next = e.key === "ArrowDown" ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length;
-        items[next]?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    const items = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []);
-    (items.find((b) => b.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
-
-  const pick = (groupId: string | null) => {
-    setOpen(false);
-    if ((groupId ?? null) !== (currentGroupId ?? null)) onMoveToTeam(groupId);
-  };
-
-  // Shared with a team: the team chip opens that team's members (slide-up
-  // sheet) and a separate "Change" control switches/stops sharing.
-  const openable = !!currentGroupId && !!onOpenTeam && teams.some((t) => t.id === currentGroupId);
+  const label = teamsLabel(teamIds, teams);
+  const parts = teamsLabelParts(teamIds, teams);
+  const labelEl = (
+    <span className="min-w-0 max-w-[10rem] flex items-center gap-1" data-team-label={label}>
+      <span className="min-w-0 truncate">{parts.name}</span>
+      {parts.more && <span className="shrink-0 font-semibold">{parts.more}</span>}
+    </span>
+  );
+  const single = teamIds.length === 1 ? teamIds[0] : null;
+  const membersOpenable = !!single && !!onOpenTeam && teams.some((t) => t.id === single);
+  const canPick = isOwner && !!onPick;
+  const pillCls = "inline-flex min-w-0 items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300";
+  const chevronDown = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="6 9 12 15 18 9"/></svg>;
+  const shared = teamIds.length > 0;
   return (
-    <div ref={ref} className="relative min-w-0 flex items-center gap-1.5">
-      {openable && <TeamOpenChip name={currentName} onClick={() => onOpenTeam!(currentGroupId!)} />}
-      {openable ? (
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}
-          aria-label="Change which team this setlist is shared with"
-          className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
-          Change
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="6 9 12 15 18 9"/></svg>
+    <div className="relative min-w-0 flex items-center gap-1.5" data-setlist-teams={teamIds.join(",")}>
+      {membersOpenable ? (
+        <TeamOpenChip name={label} onClick={() => onOpenTeam!(single!)} />
+      ) : canPick ? (
+        <button type="button" onClick={onPick} data-team-chip
+          aria-label={shared ? `Shared with ${teamIds.length} team${teamIds.length === 1 ? "" : "s"} — change teams` : "Personal — share with a team"}
+          className={pillCls + " hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"}>
+          <TeamPeopleIcon />
+          {labelEl}
+          {!shared && chevronDown}
         </button>
       ) : (
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Share with team — currently ${currentGroupId ? `shared with ${currentName}` : "not shared"}`}
-        className="inline-flex min-w-0 items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"
-      >
-        <TeamPeopleIcon />
-        <span className="min-w-0 max-w-[10rem] truncate">{currentName}</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="6 9 12 15 18 9"/></svg>
-      </button>
+        <span className={pillCls} data-team-chip>
+          <TeamPeopleIcon />
+          {labelEl}
+        </span>
       )}
-      {open && (
-        <div className="absolute right-0 top-9 z-30 w-48 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl">
-          <TeamOptionList currentGroupId={currentGroupId} teams={teams} onPick={pick} />
-        </div>
+      {canPick && shared && (
+        <button type="button" onClick={onPick} data-team-change
+          aria-label="Change which teams this setlist is shared with"
+          className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
+          Change
+          {chevronDown}
+        </button>
       )}
     </div>
   );
@@ -2075,21 +2031,6 @@ function TeamOpenChip({ name, onClick }: { name: string; onClick: () => void }) 
       <span className="min-w-0 max-w-[10rem] truncate">{name}</span>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="9 18 15 12 9 6"/></svg>
     </button>
-  );
-}
-
-// Team pill shown to non-owners. Tappable (opens the members sheet) when the
-// setlist is shared with a team I belong to; otherwise static.
-function TeamStaticPill({ currentGroupId, teams, onOpenTeam }: { currentGroupId: string | null; teams: TeamOption[]; onOpenTeam?: (groupId: string) => void }) {
-  const name = currentGroupId ? (teams.find((t) => t.id === currentGroupId)?.name ?? "Team") : "Personal only";
-  if (currentGroupId && onOpenTeam && teams.some((t) => t.id === currentGroupId)) {
-    return <TeamOpenChip name={name} onClick={() => onOpenTeam(currentGroupId)} />;
-  }
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300">
-      <TeamPeopleIcon />
-      <span className="min-w-0 truncate">{name}</span>
-    </span>
   );
 }
 

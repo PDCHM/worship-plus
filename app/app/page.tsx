@@ -37,7 +37,7 @@ import SongEditor from "@/app/_components/SongEditor";
 import ErrorBoundary from "@/app/_components/ErrorBoundary";
 import { type SongLink } from "@/app/_components/SongReferences";
 import FoldersView, { AddSongsModal, setlistShareUrl, type Folder, type FolderSong, type SetlistEvent } from "@/app/_components/FoldersView";
-import SetlistShareSheet from "@/app/_components/SetlistShareSheet";
+import SetlistShareSheet, { SetlistTeamPickerSheet } from "@/app/_components/SetlistShareSheet";
 import GroupsView, { TeamMembersSheet, type Group, type GroupMember, type GroupSong, type MemberRole } from "@/app/_components/GroupsView";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { docxChordLine, docxMonoFont } from "@/lib/docxChords";
@@ -709,6 +709,8 @@ export default function Home() {
   const [exportSetlistId, setExportSetlistId] = useState<string | null>(null);
   // Setlist "Share" sheet (preview link / .worship copy / share with teams).
   const [shareSetlistId, setShareSetlistId] = useState<string | null>(null);
+  // Multi-team picker opened from the setlist's team chip / row menu.
+  const [teamPickerSetlistId, setTeamPickerSetlistId] = useState<string | null>(null);
   // public.setlist_teams exists → a setlist can be shared with several teams.
   const [setlistTeamsReady, setSetlistTeamsReady] = useState(false);
   // Whole-setlist print. The charts are loaded and mounted (hidden) as soon as
@@ -3717,6 +3719,15 @@ export default function Home() {
   // gate so UI can hide controls a plain member can't use (DB still enforces).
   const myGroupRole = (groupId: string | null | undefined): MemberRole | null =>
     groupId ? (groupMembers.find((m) => m.groupId === groupId && m.userId === authedUser.id)?.role ?? null) : null;
+  // The user's teams as picker rows (Share sheet + team picker).
+  const shareTeamOptions = () => groups.flatMap((g) => {
+    const me = groupMembers.find((m) => m.groupId === g.id && m.userId === authedUser.id);
+    return me ? [{
+      id: g.id, name: g.name,
+      memberCount: groupMembers.filter((m) => m.groupId === g.id).length,
+      canShare: me.role === "leader" || me.role === "co_leader" || me.role === "editor",
+    }] : [];
+  });
   const canEditGroupContent = (groupId: string | null | undefined): boolean => {
     const r = myGroupRole(groupId);
     return r === "leader" || r === "co_leader" || r === "editor";
@@ -4092,6 +4103,7 @@ export default function Home() {
               onUpdateDate={updateFolderDate}
               onExportSetlist={setExportSetlistId}
               onShareSetlist={setShareSetlistId}
+              onPickSetlistTeams={setTeamPickerSetlistId}
               canEditFolder={canEditFolder}
               canDeleteFolder={canDeleteFolder}
               songLinks={songLinks}
@@ -4162,14 +4174,7 @@ export default function Home() {
         const folder = folders.find((f) => f.id === shareSetlistId);
         if (!folder) return null;
         const count = folderSongs.filter((fs) => fs.folderId === shareSetlistId).length;
-        const myTeams = groups.flatMap((g) => {
-          const me = groupMembers.find((m) => m.groupId === g.id && m.userId === user.id);
-          return me ? [{
-            id: g.id, name: g.name,
-            memberCount: groupMembers.filter((m) => m.groupId === g.id).length,
-            canShare: me.role === "leader" || me.role === "co_leader" || me.role === "editor",
-          }] : [];
-        });
+        const myTeams = shareTeamOptions();
         return (
           <SetlistShareSheet
             setlistName={folder.name}
@@ -4187,6 +4192,20 @@ export default function Home() {
             onSaveTeams={(ids) => setSetlistTeams(shareSetlistId, ids)}
             showToast={showToast}
             onClose={closeSetlistShare}
+          />
+        );
+      })()}
+
+      {teamPickerSetlistId && (() => {
+        const folder = folders.find((f) => f.id === teamPickerSetlistId);
+        if (!folder) return null;
+        return (
+          <SetlistTeamPickerSheet
+            teams={shareTeamOptions()}
+            sharedTeamIds={folderTeamIds(folder)}
+            multiTeam={setlistTeamsReady}
+            onSaveTeams={(ids) => setSetlistTeams(teamPickerSetlistId, ids)}
+            onClose={() => setTeamPickerSetlistId(null)}
           />
         );
       })()}

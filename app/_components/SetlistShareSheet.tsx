@@ -228,13 +228,45 @@ export default function SetlistShareSheet({
 
 /* ─── Multi-team picker ──────────────────────────────────────────────────── */
 
+// The same picker on its own — opened from the setlist's team chip / "Change"
+// and the setlist row menu, so every entry point edits the same team list.
+export function SetlistTeamPickerSheet({
+  teams, sharedTeamIds, multiTeam, onSaveTeams, onClose,
+}: {
+  teams: ShareTeamOption[];
+  sharedTeamIds: string[];
+  multiTeam: boolean;
+  onSaveTeams: (teamIds: string[]) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 print:hidden" {...backdropDismiss(onClose)}>
+      <div
+        role="dialog"
+        aria-label="Share with team"
+        data-team-picker-sheet
+        className="w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col pb-[env(safe-area-inset-bottom)]"
+      >
+        <TeamPicker
+          teams={teams}
+          initial={sharedTeamIds}
+          multiTeam={multiTeam}
+          onClose={onClose}
+          onSave={async (ids) => { const ok = await onSaveTeams(ids); if (ok) onClose(); }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function TeamPicker({
   teams, initial, multiTeam, onBack, onClose, onSave,
 }: {
   teams: ShareTeamOption[];
   initial: string[];
   multiTeam: boolean;
-  onBack: () => void;
+  // Omitted when the picker is its own sheet (no Share sheet to go back to).
+  onBack?: () => void;
   onClose: () => void;
   onSave: (ids: string[]) => Promise<void>;
 }) {
@@ -253,11 +285,11 @@ function TeamPicker({
   const changed = n !== initial.length || initial.some((id) => !selected.has(id));
   const label = saving ? "Saving…"
     : n > 0 ? `Share with ${n} team${n === 1 ? "" : "s"}`
-    : initial.length ? "Stop sharing with teams" : "Select a team";
+    : initial.length ? "Personal only — stop sharing" : "Select a team";
 
   const save = async () => {
     if (saving) return;
-    if (!changed) { onBack(); return; }
+    if (!changed) { (onBack ?? onClose)(); return; }
     setSaving(true);
     try { await onSave([...selected]); } finally { setSaving(false); }
   };
@@ -265,10 +297,12 @@ function TeamPicker({
   return (
     <>
       <div className="flex items-center gap-2 px-3 py-3 border-b border-slate-200 dark:border-slate-800">
-        <button type="button" onClick={onBack} aria-label="Back"
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6"/></svg>
-        </button>
+        {onBack ? (
+          <button type="button" onClick={onBack} aria-label="Back"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+        ) : <span className="w-2 shrink-0" />}
         <h3 className="font-semibold text-sm flex-1">Share with team</h3>
         <button type="button" onClick={onClose} aria-label="Close"
           className="w-7 h-7 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0">
