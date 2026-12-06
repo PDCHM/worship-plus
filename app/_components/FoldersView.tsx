@@ -1454,8 +1454,8 @@ export function AddSongsModal({
   // Done bar right above the keys, the list scrolling between.
   const kbStyles = keyboardSheetStyles(useKeyboardViewport());
 
-  // Songs matching the current search. Already-in songs stay visible (shown as
-  // a disabled "Added" row) so it's clear they can't be re-added.
+  // Songs matching the current search on TITLE or ARTIST. Already-in songs stay
+  // visible (shown as a disabled "Added" row) so it's clear they can't be re-added.
   const visible = allSongs.filter((s) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
@@ -1511,7 +1511,8 @@ export function AddSongsModal({
           <input
             autoFocus
             type="text"
-            placeholder="Search songs…"
+            placeholder="Search title or artist…"
+            aria-label="Search title or artist"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="flex-1 min-w-0 h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none text-base sm:text-sm focus:border-[#9d8bff]"
@@ -1555,10 +1556,12 @@ export function AddSongsModal({
                       )}
                     </span>
                   )}
+                  {/* Same as the setlist / folder song rows: full title (wraps),
+                      artist in grey below — or the title alone when there's none. */}
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate">{song.title}</div>
-                    {song.artist && (
-                      <div className="text-xs text-slate-500 truncate">{song.artist}</div>
+                    <div className="text-sm font-medium text-slate-900 dark:text-slate-100 break-words">{song.title}</div>
+                    {song.artist?.trim() && (
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">{song.artist}</div>
                     )}
                   </div>
                   {isAdded && (
