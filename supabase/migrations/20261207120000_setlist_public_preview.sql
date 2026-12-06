@@ -8,8 +8,9 @@
 -- plain folder, null). It returns only:
 --   • name         — the setlist name
 --   • event_dates  — dates (no time, label, location or notes) of the
---                    setlist's Event entries in setlist_events, ascending;
---                    rehearsals are left out
+--                    setlist's Event entries in setlist_events, ascending,
+--                    as calendar dates in Asia/Singapore (the app's display
+--                    timezone); rehearsals are left out
 --   • songs        — in setlist order: title, artist, key
 -- Never returns lyrics, chords, song content, member info, user ids or
 -- folder/group ids. Draft songs (owner-only in the app) are left out.
@@ -32,7 +33,7 @@ as $$
     coalesce((
       select array_agg(d order by d)
       from (
-        select distinct (e.event_date at time zone 'UTC')::date as d
+        select distinct (e.event_date at time zone 'Asia/Singapore')::date as d
         from public.setlist_events e
         where e.folder_id = f.id and e.event_type in ('event', 'service')
         limit 50

@@ -3163,7 +3163,7 @@ as $$
     coalesce((
       select array_agg(d order by d)
       from (
-        select distinct (e.event_date at time zone 'UTC')::date as d
+        select distinct (e.event_date at time zone 'Asia/Singapore')::date as d
         from public.setlist_events e
         where e.folder_id = f.id and e.event_type in ('event', 'service')
         limit 50
