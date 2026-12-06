@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { docxChordLine, docxMonoFont } from "@/lib/docxChords";
-import { displayColumn, effectiveWordIndex, getSectionColorKey, wordStartOffset, type Chord, type Line, type Song } from "@/lib/song";
+import { displayColumn, type Chord, type Song } from "@/lib/song";
+import { chordProSong, type ChordProExt } from "@/lib/chordPro";
 
 /* ─── helpers ────────────────────────────────────────────────────────────── */
 
@@ -25,26 +26,6 @@ function buildChordLine(chords: Chord[], pxPerChar: number, lyric = ""): string 
     result = result.padEnd(target) + c.chord;
   }
   return result;
-}
-
-// One ChordPro line: inline [Chord] markers spliced in at each chord's
-// character position = its word's start + sub-word offset, so mid-word chords
-// are preserved and round-trip with the importer.
-function chordProLine(line: Line): string {
-  const hasWords = line.lyric.trim() !== "";
-  const placed = line.chords
-    .filter((c) => c.chord.trim() !== "")
-    .map((c) => ({
-      chord: c.chord.trim(),
-      pos: hasWords ? wordStartOffset(line.lyric, effectiveWordIndex(c, line.lyric)) + (c.offset ?? 0) : c.pos,
-    }))
-    .sort((a, b) => b.pos - a.pos); // splice right-to-left so offsets stay valid
-  let out = line.lyric;
-  for (const c of placed) {
-    const p = Math.max(0, Math.min(out.length, c.pos));
-    out = out.slice(0, p) + `[${c.chord}]` + out.slice(p);
-  }
-  return out;
 }
 
 // Use the song title as the filename, stripping only the characters that are
@@ -84,28 +65,10 @@ function doText(song: Song) {
   );
 }
 
-// Standard ChordPro: {title}/{artist}/{key}/{capo} directives, each section
-// wrapped in {start_of_*}/{end_of_*}, lyrics with inline [Chord] markers. The
-// broadest interchange format — opens in most other worship/chord apps.
-// ChordPro body, reused for SongBook Pro (.sbp), ChordPro (.chopro) and OnSong
-// (.onsong) — all three read ChordPro, so only the file extension differs.
-function doChordPro(song: Song, ext: "sbp" | "chopro" | "onsong" = "chopro") {
-  const out: string[] = [];
-  out.push(`{title: ${song.title}}`);
-  if (song.artist) out.push(`{artist: ${song.artist}}`);
-  out.push(`{key: ${song.key}}`);
-  if (song.capo != null) out.push(`{capo: ${song.capo}}`);
-  for (const section of song.sections) {
-    const type = getSectionColorKey(section.label); // verse|chorus|bridge|prechorus|tag|default
-    const env = type === "verse" ? "verse" : type === "chorus" ? "chorus" : type === "bridge" ? "bridge" : null;
-    out.push("");
-    if (env) out.push(`{start_of_${env}: ${section.label}}`);
-    else out.push(`{comment: ${section.label}}`);
-    for (const line of section.lines) out.push(chordProLine(line));
-    if (env) out.push(`{end_of_${env}}`);
-  }
+// "Others": ChordPro content (lib/chordPro); only the file extension differs.
+function doChordPro(song: Song, ext: ChordProExt = "chopro") {
   download(
-    new Blob([out.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }),
+    new Blob([chordProSong(song)], { type: "text/plain;charset=utf-8" }),
     `${safeFilename(song.title)}.${ext}`,
   );
 }
@@ -193,18 +156,16 @@ const fileBase = (
 
 const FORMATS: Record<Format, FormatDef> = {
   pdf: {
-    id: "pdf", label: "PDF", ext: ".pdf",
-    desc: "Print-ready chord chart",
+    // Same row as the setlist sheet's: opens the print preview, whose Print
+    // opens the print dialog (Android / desktop) or the share sheet (iPhone).
+    id: "pdf", label: "Print / Save PDF",
+    desc: "Chord chart — print or save as PDF",
     color: "bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400",
-    // Tabler `file-type-pdf`: a document with the "PDF" letters, unambiguous.
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-        <path d="M5 12v-7a2 2 0 0 1 2 -2h7l5 5v4" />
-        <path d="M5 18h1.5a1.5 1.5 0 0 0 0 -3h-1.5v6" />
-        <path d="M17 18h2" />
-        <path d="M20 15h-3v6" />
-        <path d="M11 15v6h1a2 2 0 0 0 2 -2v-2a2 2 0 0 0 -2 -2h-1z" />
+        <polyline points="6 9 6 2 18 2 18 9"/>
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+        <rect x="6" y="14" width="12" height="8"/>
       </svg>
     ),
   },
@@ -220,7 +181,7 @@ const FORMATS: Record<Format, FormatDef> = {
     ),
   },
   worship: {
-    id: "worship", label: "Worship+", ext: ".worship",
+    id: "worship", label: "Worship+ Song", ext: ".worship",
     desc: "Anyone with Worship+ can open instantly",
     color: "bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400",
     icon: (
@@ -258,7 +219,7 @@ const OTHERS_ICON = (
     <line x1="8.6" y1="10.5" x2="15.4" y2="6.5" /><line x1="8.6" y1="13.5" x2="15.4" y2="17.5" />
   </svg>
 );
-const OTHER_FORMATS: { ext: "sbp" | "chopro" | "onsong"; label: string }[] = [
+const OTHER_FORMATS: { ext: ChordProExt; label: string }[] = [
   { ext: "sbp",    label: "SongBook Pro" },
   { ext: "chopro", label: "ChordPro" },
   { ext: "onsong", label: "OnSong" },
@@ -268,14 +229,12 @@ const OTHER_FORMATS: { ext: "sbp" | "chopro" | "onsong"; label: string }[] = [
 
 type Props = {
   song: Song;
+  /** Print / Save PDF: open the song's print preview (called after close). */
   onPrint: () => void;
   onClose: () => void;
-  /** iOS only: builds the print-out as a PDF (delivered via the share sheet,
-   *  since window.print() doesn't fire on real iOS WebKit). */
-  buildPdf?: () => Promise<Blob>;
 };
 
-export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props) {
+export default function ExportModal({ song, onPrint, onClose }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
   const [othersOpen, setOthersOpen] = useState(false);
   // iOS: the .docx is built as the sheet opens, so the Word tap hands it to
@@ -289,29 +248,15 @@ export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props)
     return () => { cancelled = true; };
   }, [ios, song]);
 
-  // iOS: pre-build the PDF too, so the PDF row delivers it inside the tap.
-  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
-  useEffect(() => {
-    if (!ios || !buildPdf) return;
-    let cancelled = false;
-    void buildPdf().then((b) => { if (!cancelled) setPdfBlob(b); }, () => {});
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ios, song]);
-
   // On iOS every action runs SYNCHRONOUSLY in the tap — nothing awaited before
   // the file is delivered / print() is called (iOS Safari drops them otherwise).
   const handle = async (id: Format) => {
     if (loading) return;
     if (id === "text")    { doText(song);        onClose(); return; }
     if (id === "worship") { doWorshipPlus(song);  onClose(); return; }
-    // PDF: iOS needs print() inside this tap; Android / desktop keep the
-    // original close-then-print order.
-    if (id === "pdf") {
-      if (!ios) { onClose(); setTimeout(onPrint, 80); return; }
-      if (!pdfBlob) return;   // still building (row shows a spinner)
-      deliverFile(pdfBlob, `${safeFilename(song.title)}.pdf`); onClose(); return;
-    }
+    // Print / Save PDF: close the sheet and open the print preview (all
+    // devices); the preview's Print does the output.
+    if (id === "pdf") { onClose(); onPrint(); return; }
     if (id === "word") {
       if (wordBlob) { deliverWord(song, wordBlob); onClose(); return; }
       if (ios) return;   // still building (row shows a spinner)
@@ -320,7 +265,7 @@ export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props)
     }
   };
 
-  const handleOther = (ext: "sbp" | "chopro" | "onsong") => {
+  const handleOther = (ext: ChordProExt) => {
     if (loading) return;
     doChordPro(song, ext);
     onClose();
@@ -350,7 +295,7 @@ export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props)
               </div>
               {group.ids.map((id) => {
                 const f = FORMATS[id];
-                const isLoading = loading === f.id || (ios && f.id === "word" && !wordBlob) || (ios && f.id === "pdf" && !pdfBlob);
+                const isLoading = loading === f.id || (ios && f.id === "word" && !wordBlob);
                 return (
                   <button
                     key={f.id}
@@ -397,7 +342,7 @@ export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props)
               </div>
               <div className="min-w-0 flex-1">
                 <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Others</span>
-                <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">SongBook Pro · ChordPro · OnSong</p>
+                <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">ChordPro — opens in OnSong, SongBook Pro &amp; more</p>
               </div>
               <svg className={`shrink-0 text-slate-500 dark:text-slate-500 transition-transform duration-200 ${othersOpen ? "rotate-180" : ""}`} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="6 9 12 15 18 9" />
@@ -427,7 +372,9 @@ export default function ExportModal({ song, onPrint, onClose, buildPdf }: Props)
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-500 text-center px-5 py-3 border-t border-slate-100 dark:border-slate-800">
-          PDF exports via the print dialog — choose <span className="font-medium">Save as PDF</span>
+          {ios
+            ? <>Print / Save PDF opens a preview — its Print opens the share sheet: choose <span className="font-medium">Print</span> or <span className="font-medium">Save to Files</span></>
+            : <>Print / Save PDF opens a preview — its Print opens the print dialog: choose <span className="font-medium">Save as PDF</span> to export</>}
         </p>
       </div>
     </div>

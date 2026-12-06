@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { ChordProExt } from "@/lib/chordPro";
 import { isIOS } from "@/lib/deliverFile";
 
 /* ─── format catalog ─────────────────────────────────────────────────────── */
@@ -19,7 +20,7 @@ const fileBase = (
 
 const ACTIONS: Record<Action, ActionDef> = {
   bundle: {
-    id: "bundle", label: "Worship+ Bundle", ext: ".worship",
+    id: "bundle", label: "Worship+ Setlist", ext: ".worship",
     desc: "Share with team — all songs + setlist in one tap",
     color: "bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400",
     icon: (
@@ -47,7 +48,7 @@ const ACTIONS: Record<Action, ActionDef> = {
   },
   word: {
     id: "word", label: "Word", ext: ".docx",
-    desc: "Edit and format in Microsoft Word",
+    desc: "Edit in Microsoft Word",
     color: "bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -75,6 +76,17 @@ const GROUPS: { label: string; ids: Action[] }[] = [
   { label: "Setlist summary", ids: ["songlist"] },
 ];
 
+// "Share with other apps" — same expandable row as the single-song sheet. All
+// three export the setlist's songs as ChordPro; only the extension differs.
+const OTHERS_COLOR = "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400";
+const OTHERS_ICON = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+    <line x1="8.6" y1="10.5" x2="15.4" y2="6.5" /><line x1="8.6" y1="13.5" x2="15.4" y2="17.5" />
+  </svg>
+);
+const OTHER_LABEL: Record<ChordProExt, string> = { sbp: "SongBook Pro", chopro: "ChordPro", onsong: "OnSong" };
+
 /* ─── Modal ──────────────────────────────────────────────────────────────── */
 
 type Props = {
@@ -88,6 +100,8 @@ type Props = {
   onExportPdf: () => boolean | Promise<boolean>;
   onExportWord: () => boolean | Promise<boolean>;
   onExportSongList: () => boolean;
+  /** Others: every song of the setlist as ChordPro (one combined file). */
+  onExportOther: (ext: ChordProExt) => boolean | Promise<boolean>;
   /** The setlist's songs are loaded (staged when the sheet opened). */
   printReady?: boolean;
   /** The Word file can be delivered now (on iOS it's pre-built on open). */
@@ -99,9 +113,10 @@ type Props = {
 };
 
 export default function SetlistExportModal({
-  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, onClose,
+  setlistName, songCount, onExportBundle, onExportPdf, onExportWord, onExportSongList, onExportOther, printReady = true, wordReady = printReady, printLoadFailed = false, onRetryLoad, onClose,
 }: Props) {
-  const [loading, setLoading] = useState<Action | null>(null);
+  const [loading, setLoading] = useState<Action | ChordProExt | null>(null);
+  const [othersOpen, setOthersOpen] = useState(false);
 
   // Actions that need the songs' full content (staged when the sheet opened).
   const needsSongs = (id: Action) => id !== "songlist";
@@ -120,6 +135,18 @@ export default function SetlistExportModal({
     if (result === false) return;
     setLoading(id);
     // Android / desktop (async): close once it settles, as the original flow did.
+    try { await result; onClose(); } finally { setLoading(null); }
+  };
+
+  // Others (ChordPro): same tap rules as the rows above.
+  const handleOther = async (ext: ChordProExt) => {
+    if (loading) return;
+    if (printLoadFailed) { onRetryLoad?.(); return; }
+    if (!printReady) return;
+    const result = onExportOther(ext);
+    if (result === true) { onClose(); return; }
+    if (result === false) return;
+    setLoading(ext);
     try { await result; onClose(); } finally { setLoading(null); }
   };
 
@@ -180,6 +207,53 @@ export default function SetlistExportModal({
               })}
             </div>
           ))}
+
+          {/* Share with other apps — expandable; sub-formats are all ChordPro. */}
+          <div>
+            <div className="px-5 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-500">
+              Share with other apps
+            </div>
+            <button
+              type="button"
+              onClick={() => setOthersOpen((o) => !o)}
+              disabled={!!loading}
+              aria-expanded={othersOpen}
+              className="w-full flex items-center gap-3.5 px-5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${OTHERS_COLOR}`}>
+                {loading && loading in OTHER_LABEL ? <div className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" /> : OTHERS_ICON}
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Others</span>
+                <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5 leading-snug truncate">
+                  {printLoadFailed ? "Couldn't load songs — tap to retry" : "ChordPro — opens in OnSong, SongBook Pro & more"}
+                </p>
+              </div>
+              <svg className={`shrink-0 text-slate-500 dark:text-slate-500 transition-transform duration-200 ${othersOpen ? "rotate-180" : ""}`} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+
+            {othersOpen && (Object.keys(OTHER_LABEL) as ChordProExt[]).map((ext) => (
+              <button
+                key={ext}
+                type="button"
+                onClick={() => handleOther(ext)}
+                disabled={!!loading || (!printReady && !printLoadFailed)}
+                className="w-full flex items-center gap-3.5 pl-12 pr-5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                  <span className="text-sm font-medium text-slate-700 dark:text-slate-200">{OTHER_LABEL[ext]}</span>
+                  <span className="text-[10px] font-mono text-slate-500 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-1 rounded">.{ext}</span>
+                </div>
+                <svg className="shrink-0 text-slate-300 dark:text-slate-600" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+              </button>
+            ))}
+          </div>
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-500 text-center px-5 py-3 border-t border-slate-100 dark:border-slate-800">

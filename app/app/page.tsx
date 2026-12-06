@@ -45,6 +45,7 @@ import SetlistPrintLayout from "@/app/_components/SetlistPrintLayout";
 import SetlistExportModal from "@/app/_components/SetlistExportModal";
 import PrintPreviewModal from "@/app/_components/PrintPreviewModal";
 import { usePrintDiagramInstrument, withPrintInstrument } from "@/lib/diagramInstrument";
+import { chordProSetlist, type ChordProExt } from "@/lib/chordPro";
 import * as PV from "@/lib/privateVersions";
 import type { SetlistOverride } from "@/lib/privateVersions";
 import {
@@ -789,6 +790,8 @@ export default function Home() {
     return () => { cancelled = true; };
   }, [supabase, user, profile?.plan]);
   const [exportOpen, setExportOpen] = useState(false);
+  // Single-song print preview opened from the Export sheet's Print / Save PDF.
+  const [songPrintPreview, setSongPrintPreview] = useState(false);
   // Sidebar follows the iPadOS pattern (Mail / Notes / Files):
   //  • < 1024px (phone + portrait tablet): `sidebarOpen` — the panel slides OVER
   //    the content with a scrim; closes on selection / scrim / ☰.
@@ -1899,6 +1902,18 @@ export default function Home() {
       if (!hydrated) return false;
       if (hydrated.length === 0) { showToast("No songs to export"); return false; }
       return run(hydrated);
+    });
+  };
+
+  // Others: every song of the setlist as ONE ChordPro file ({new_song}
+  // between songs); .sbp / .chopro / .onsong differ only in extension.
+  const exportSetlistChordPro = (folderId: string, ext: ChordProExt): boolean | Promise<boolean> => {
+    const folder = folders.find((f) => f.id === folderId);
+    if (!folder) return false;
+    return setlistSongsFor(folderId, (hydrated) => {
+      downloadBlob(new Blob([chordProSetlist(hydrated)], { type: "text/plain;charset=utf-8" }), safeFilename(folder.name) + "." + ext);
+      showToast("Exported " + hydrated.length + (hydrated.length === 1 ? " song" : " songs"));
+      return true;
     });
   };
 
@@ -4013,6 +4028,7 @@ export default function Home() {
             onExportPdf={() => printSetlist(exportSetlistId)}
             onExportWord={() => exportSetlistWord(exportSetlistId)}
             onExportSongList={() => exportSetlistSongList(exportSetlistId)}
+            onExportOther={(ext) => exportSetlistChordPro(exportSetlistId, ext)}
             onClose={closeSetlistExport}
           />
         );
@@ -4097,9 +4113,20 @@ export default function Home() {
       {exportOpen && activeSong && (
         <ExportModal
           song={activeSong}
-          onPrint={handlePrint}
+          onPrint={() => setSongPrintPreview(true)}
           onClose={() => setExportOpen(false)}
-          buildPdf={() => import("@/lib/iosPrintPdf").then((m) => m.buildPrintPdf([activeSong], settings, printSectionStyles))}
+        />
+      )}
+
+      {/* Export → Print / Save PDF: the song's print preview (same as ⚙ → Print). */}
+      {songPrintPreview && activeSong && (
+        <PrintPreviewModal
+          song={activeSong}
+          settings={settings}
+          sectionStyles={sectionStyles}
+          onSettingsChange={setSettings}
+          onPrint={handlePrint}
+          onClose={() => setSongPrintPreview(false)}
         />
       )}
 
