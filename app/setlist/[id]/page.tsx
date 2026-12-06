@@ -93,6 +93,17 @@ export default function SetlistPage() {
               </p>
             )}
 
+            {/* Signed in with access (the page only loads then): open the
+                same setlist inside the app — live, with charts. */}
+            <Link
+              href={"/app?setlist=" + encodeURIComponent(id)}
+              data-open-in-app
+              className="mt-4 inline-flex h-10 px-4 items-center gap-2 rounded-lg text-sm font-semibold bg-[#735fee] text-white hover:bg-[#6650e6]"
+            >
+              Open in Worship+
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </Link>
+
             <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200 mt-8 mb-3">
               {songs.length} {songs.length === 1 ? "song" : "songs"}
             </h2>

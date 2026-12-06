@@ -36,7 +36,8 @@ import SettingsView from "@/app/_components/SettingsView";
 import SongEditor from "@/app/_components/SongEditor";
 import ErrorBoundary from "@/app/_components/ErrorBoundary";
 import { type SongLink } from "@/app/_components/SongReferences";
-import FoldersView, { AddSongsModal, type Folder, type FolderSong, type SetlistEvent } from "@/app/_components/FoldersView";
+import FoldersView, { AddSongsModal, setlistShareUrl, type Folder, type FolderSong, type SetlistEvent } from "@/app/_components/FoldersView";
+import SetlistShareSheet from "@/app/_components/SetlistShareSheet";
 import GroupsView, { TeamMembersSheet, type Group, type GroupMember, type GroupSong, type MemberRole } from "@/app/_components/GroupsView";
 import { deliverFile, isIOS } from "@/lib/deliverFile";
 import { docxChordLine, docxMonoFont } from "@/lib/docxChords";
@@ -47,6 +48,7 @@ import PrintPreviewModal from "@/app/_components/PrintPreviewModal";
 import { usePrintDiagramInstrument, withPrintInstrument } from "@/lib/diagramInstrument";
 import { chordProSetlist, type ChordProExt } from "@/lib/chordPro";
 import * as PV from "@/lib/privateVersions";
+import { folderTeamIds } from "@/lib/setlistTeams";
 import type { SetlistOverride } from "@/lib/privateVersions";
 import {
   DEFAULT_SETTINGS,
@@ -331,6 +333,9 @@ function isAuthNetworkError(err: { name?: string; status?: number; message?: str
 // a failed request never replaces cached data with an empty list.
 type FolderBundle = {
   folders: Folder[]; folderSongs: FolderSong[]; events: SetlistEvent[]; links: SongLink[];
+  // setlist_teams exists (multi-team sharing migration applied). False before
+  // the migration — every setlist then has at most its one group_id team.
+  setlistTeamsReady: boolean;
   errors: { folders: string | null; folderSongs: string | null; events: string | null; links: string | null };
 };
 async function fetchFolderBundle(supabase: SupabaseClient): Promise<FolderBundle> {
@@ -341,13 +346,27 @@ async function fetchFolderBundle(supabase: SupabaseClient): Promise<FolderBundle
       { data: folderSongRows, error: folderSongsError },
       { data: eventRows, error: eventsError },
       { data: linkRows, error: linksError },
+      { data: teamLinkRows, error: teamLinksError },
     ] = await Promise.all([
       supabase.from("folders").select("id, name, type, created_at, date, group_id, user_id").order("created_at"),
       supabase.from("folder_songs").select("id, folder_id, song_id, position").order("position", { ascending: true }),
       supabase.from("setlist_events").select("id, folder_id, label, event_date, event_type").order("event_date", { ascending: true }),
       supabase.from("song_links").select("id, song_id, user_id, url, title, position").order("position", { ascending: true }),
+      supabase.from("setlist_teams").select("setlist_id, team_id, created_at").order("created_at", { ascending: true }),
     ]);
+    // Teams per setlist, in the order they were linked. Any error (most often:
+    // the table doesn't exist yet) → single-team mode on folders.group_id.
+    const setlistTeamsReady = !teamLinksError && Array.isArray(teamLinkRows);
+    const teamIdsBySetlist = new Map<string, string[]>();
+    if (setlistTeamsReady) {
+      for (const r of teamLinkRows as { setlist_id: string; team_id: string }[]) {
+        const ids = teamIdsBySetlist.get(r.setlist_id) ?? [];
+        if (!ids.includes(r.team_id)) ids.push(r.team_id);
+        teamIdsBySetlist.set(r.setlist_id, ids);
+      }
+    }
     return {
+      setlistTeamsReady,
       folders: (folderRows ?? []).map((r: { id: string; name: string; type: string | null; created_at: string; date?: string | null; group_id?: string | null; user_id?: string | null }) => ({
         id: r.id,
         name: r.name,
@@ -355,6 +374,9 @@ async function fetchFolderBundle(supabase: SupabaseClient): Promise<FolderBundle
         createdAt: new Date(r.created_at).getTime(),
         date: r.date ?? undefined,
         groupId: r.group_id ?? null,
+        teamIds: setlistTeamsReady
+          ? (teamIdsBySetlist.get(r.id) ?? (r.group_id ? [r.group_id] : []))
+          : (r.group_id ? [r.group_id] : []),
         ownerId: r.user_id ?? undefined,
       })),
       folderSongs: (folderSongRows ?? []).map((r: { id: string; folder_id: string; song_id: string; position: number | null }) => ({
@@ -371,7 +393,7 @@ async function fetchFolderBundle(supabase: SupabaseClient): Promise<FolderBundle
     };
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    return { folders: [], folderSongs: [], events: [], links: [],
+    return { folders: [], folderSongs: [], events: [], links: [], setlistTeamsReady: false,
       errors: { folders: m, folderSongs: m, events: m, links: m } };
   }
 }
@@ -685,6 +707,10 @@ export default function Home() {
   // Setlist export modal target (folder id) + the hydrated songs queued for a
   // whole-setlist print run.
   const [exportSetlistId, setExportSetlistId] = useState<string | null>(null);
+  // Setlist "Share" sheet (preview link / .worship copy / share with teams).
+  const [shareSetlistId, setShareSetlistId] = useState<string | null>(null);
+  // public.setlist_teams exists → a setlist can be shared with several teams.
+  const [setlistTeamsReady, setSetlistTeamsReady] = useState(false);
   // Whole-setlist print. The charts are loaded and mounted (hidden) as soon as
   // the Export sheet opens, so the Print tap can call window.print()
   // SYNCHRONOUSLY — iOS Safari / WebKit silently drops print() that runs after
@@ -998,6 +1024,23 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // /app?setlist=<id> — "Open in Worship+" on the shared setlist page. Once
+  // the setlists have loaded, open that setlist (RLS already decided whether
+  // this user can see it), then drop the param so a refresh doesn't repeat it.
+  const openedSetlistParamRef = useRef(false);
+  useEffect(() => {
+    if (!user || !foldersLoaded || openedSetlistParamRef.current) return;
+    const id = new URLSearchParams(window.location.search).get("setlist");
+    if (!id) return;
+    openedSetlistParamRef.current = true;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("setlist");
+    window.history.replaceState({}, "", url.toString());
+    if (folders.some((f) => f.id === id && f.type === "setlist")) setView({ kind: "folders", subview: id, tab: "setlists" });
+    else showToast("That setlist isn't shared with you");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, foldersLoaded, folders]);
+
   // Resume a paid-plan checkout that began on the landing page before login.
   // The plan is carried through auth as /app?plan=<paid>; on arrival we start
   // Stripe Checkout immediately instead of stranding the user on /app.
@@ -1067,6 +1110,7 @@ export default function Home() {
     if (r.errors.links) console.error("load song_links failed", r.errors.links);
     else setSongLinks(r.links);
     setSongLinksLoaded(true);
+    if (!r.errors.folders) setSetlistTeamsReady(r.setlistTeamsReady);
     // Mirror to the offline cache only after a clean load of folders + songs.
     if (!r.errors.folders && !r.errors.folderSongs) setFoldersLoaded(true);
   };
@@ -2059,19 +2103,21 @@ export default function Home() {
   // deliver synchronously inside its tap.
   // Readiness is keyed to the open setlist, so stale files from an earlier
   // setlist are never delivered.
+  // The Share sheet's "Send a copy" (.worship) is staged the same way.
+  const stageSetlistId = exportSetlistId ?? shareSetlistId;
   useEffect(() => {
-    if (!exportSetlistId || !isIOS()) return;
+    if (!stageSetlistId || !isIOS()) return;
     let cancelled = false;
-    void hydrateSetlistSongs(exportSetlistId).then((hydrated) => {
+    void hydrateSetlistSongs(stageSetlistId).then((hydrated) => {
       if (cancelled) return;
-      if (!hydrated) { setPrintLoadFailed(exportSetlistId); return; }
+      if (!hydrated) { setPrintLoadFailed(stageSetlistId); return; }
       setPrintLoadFailed(null);
       setPrintSongs(hydrated);
-      setPrintSongsFor(exportSetlistId);
+      setPrintSongsFor(stageSetlistId);
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exportSetlistId, printLoadTry]);
+  }, [stageSetlistId, printLoadTry]);
 
   // iOS: build the Word file (always with chords) for the staged songs, keyed
   // to the setlist. The print PDF is built by the print preview itself.
@@ -2088,6 +2134,13 @@ export default function Home() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exportSetlistId, printSongsFor, printSongs]);
+
+  const closeSetlistShare = () => {
+    setShareSetlistId(null);
+    setPrintLoadFailed(null);
+    setPrintSongs(null);
+    setPrintSongsFor(null);
+  };
 
   const closeSetlistExport = () => {
     setExportSetlistId(null);
@@ -3133,11 +3186,25 @@ export default function Home() {
   // Reassign a setlist's team (folders.group_id). null = back to Personal.
   // Optimistic: the same `folders` state drives the personal Overview (!groupId)
   // and the team view (groupId === team), so the row moves between views at once.
+  // With multi-team sharing (setlist_teams), the chip swaps only the primary
+  // team; "Personal" removes every team link.
   const assignSetlistToTeam = (setlistId: string, newGroupId: string | null): void => {
     if (!guardOnline()) return;
     const prev = folders;
-    setFolders((p) => p.map((f) => f.id === setlistId ? { ...f, groupId: newGroupId } : f));
+    const cur = folders.find((f) => f.id === setlistId);
+    const oldIds = folderTeamIds(cur);
+    const nextIds = newGroupId ? [newGroupId, ...oldIds.filter((id) => id !== cur?.groupId && id !== newGroupId)] : [];
+    setFolders((p) => p.map((f) => f.id === setlistId ? { ...f, groupId: newGroupId, teamIds: nextIds } : f));
     void (async () => {
+      if (!newGroupId && setlistTeamsReady && oldIds.length) {
+        const { error: unlinkErr } = await supabase.from("setlist_teams").delete().eq("setlist_id", setlistId);
+        if (unlinkErr) {
+          logErr("unshare setlist from teams", unlinkErr);
+          showToast("Couldn't stop sharing: " + unlinkErr.message);
+          setFolders(prev);
+          return;
+        }
+      }
       const { error } = await supabase.from("folders").update({ group_id: newGroupId }).eq("id", setlistId);
       if (error) {
         logErr("share setlist with team", error);
@@ -3153,6 +3220,62 @@ export default function Home() {
         showToast("Stopped sharing — Personal only");
       }
     })();
+  };
+
+  // Share a setlist with exactly these teams (Share sheet → team picker).
+  // After the migration: add/remove setlist_teams rows (the server keeps
+  // folders.group_id on one of them). Before it: at most one team, through
+  // folders.group_id as today. Resolves true when saved.
+  const setSetlistTeams = async (setlistId: string, teamIds: string[]): Promise<boolean> => {
+    if (!guardOnline()) return false;
+    const cur = folders.find((f) => f.id === setlistId);
+    if (!cur) return false;
+    const oldIds = folderTeamIds(cur);
+    const want = [...new Set(teamIds)];
+    if (!setlistTeamsReady) {
+      if (want.length > 1) return false;
+      if ((want[0] ?? null) !== (cur.groupId ?? null)) assignSetlistToTeam(setlistId, want[0] ?? null);
+      return true;
+    }
+    const add = want.filter((id) => !oldIds.includes(id));
+    const remove = oldIds.filter((id) => !want.includes(id));
+    if (!add.length && !remove.length) return true;
+    const prev = folders;
+    const nextIds = [...oldIds.filter((id) => want.includes(id)), ...add];
+    const primary = cur.groupId && nextIds.includes(cur.groupId) ? cur.groupId : (nextIds[0] ?? null);
+    setFolders((p) => p.map((f) => f.id === setlistId ? { ...f, groupId: primary, teamIds: nextIds } : f));
+    // Add first, then remove: the setlist never passes through "no team".
+    if (add.length) {
+      const { error } = await supabase.from("setlist_teams").insert(add.map((team_id) => ({ setlist_id: setlistId, team_id })));
+      if (error) {
+        logErr("share setlist with teams", error);
+        showToast("Couldn't share setlist: " + error.message);
+        setFolders(prev);
+        return false;
+      }
+    }
+    if (remove.length) {
+      const { error } = await supabase.from("setlist_teams").delete().eq("setlist_id", setlistId).in("team_id", remove);
+      if (error) {
+        logErr("unshare setlist from teams", error);
+        showToast("Couldn't remove a team: " + error.message);
+        const { data } = await supabase.from("setlist_teams").select("team_id, created_at").eq("setlist_id", setlistId).order("created_at", { ascending: true });
+        const ids = (data ?? []).map((r: { team_id: string }) => r.team_id);
+        setFolders((p) => p.map((f) => f.id === setlistId ? { ...f, teamIds: ids, groupId: f.groupId && ids.includes(f.groupId) ? f.groupId : (ids[0] ?? null) } : f));
+        return false;
+      }
+    }
+    // The server picks the primary team (folders.group_id); mirror it.
+    const { data: row } = await supabase.from("folders").select("group_id").eq("id", setlistId).maybeSingle();
+    if (row) setFolders((p) => p.map((f) => f.id === setlistId ? { ...f, groupId: (row as { group_id: string | null }).group_id ?? null } : f));
+    if (want.length) {
+      const members = new Set(groupMembers.filter((m) => want.includes(m.groupId) && m.userId).map((m) => m.userId));
+      const teamWord = want.length === 1 ? (groups.find((g) => g.id === want[0])?.name ?? "1 team") : `${want.length} teams`;
+      showToast(`Shared with ${teamWord} · ${members.size} ${members.size === 1 ? "person" : "people"} see it live`);
+    } else {
+      showToast("Stopped sharing — Personal only");
+    }
+    return true;
   };
 
   const addSetlistEvent = async (folderId: string, ev: { label: string; eventDate: string; eventType: "rehearsal" | "event" }): Promise<void> => {
@@ -3308,7 +3431,7 @@ export default function Home() {
     setGroups(p=>p.filter(g=>g.id!==groupId));
     setGroupMembers(p=>p.filter(m=>m.groupId!==groupId));
     setGroupSongs(p=>p.filter(gs=>gs.groupId!==groupId));
-    setFolders(p=>p.map(f=>f.groupId===groupId?{...f,groupId:null}:f));
+    setFolders(p=>p.map(f=>{ const ids=folderTeamIds(f).filter(x=>x!==groupId); return f.groupId===groupId||(f.teamIds??[]).includes(groupId)?{...f,groupId:f.groupId===groupId?(ids[0]??null):f.groupId,teamIds:ids}:f; }));
     const{error}=await supabase.from("groups").delete().eq("id",groupId);
     if(error){
       logErr("delete group",error);
@@ -3605,20 +3728,20 @@ export default function Home() {
     if (song.userId === authedUser.id) return true;
     if (groupSongs.some((gs) => gs.songId === song.id && canEditGroupContent(gs.groupId))) return true;
     const setlistFolderIds = new Set(folderSongs.filter((fs) => fs.songId === song.id).map((fs) => fs.folderId));
-    return folders.some((f) => setlistFolderIds.has(f.id) && f.type === "setlist" && canEditGroupContent(f.groupId));
+    return folders.some((f) => setlistFolderIds.has(f.id) && f.type === "setlist" && folderTeamIds(f).some(canEditGroupContent));
   };
   // A setlist is editable if the user owns it, or it's a team setlist they can
   // edit (leader/editor). Passed to FoldersView to gate mutating controls.
   const canEditFolder = (folder: Folder): boolean =>
-    folder.ownerId === authedUser.id || (folder.type === "setlist" && canEditGroupContent(folder.groupId));
+    folder.ownerId === authedUser.id || (folder.type === "setlist" && folderTeamIds(folder).some(canEditGroupContent));
   // Delete: a TEAM setlist only by the team's Leader or Co-leader (not editors,
   // members, or its creator unless they hold one of those roles). Personal
   // setlists and folders: their owner. Mirrors the restrictive RLS policy
   // folders_team_setlist_delete_managers (migration 20261126120000).
   const canDeleteFolder = (folder: Folder): boolean => {
-    if (folder.type === "setlist" && folder.groupId) {
-      const r = myGroupRole(folder.groupId);
-      return r === "leader" || r === "co_leader";
+    // Shared with several teams: a Leader / Co-leader of ANY of them (same as RLS).
+    if (folder.type === "setlist" && folderTeamIds(folder).length) {
+      return folderTeamIds(folder).some((gid) => { const r = myGroupRole(gid); return r === "leader" || r === "co_leader"; });
     }
     return folder.ownerId === authedUser.id;
   };
@@ -3968,6 +4091,7 @@ export default function Home() {
               onLibraryViewChange={setLibraryView}
               onUpdateDate={updateFolderDate}
               onExportSetlist={setExportSetlistId}
+              onShareSetlist={setShareSetlistId}
               canEditFolder={canEditFolder}
               canDeleteFolder={canDeleteFolder}
               songLinks={songLinks}
@@ -4030,6 +4154,39 @@ export default function Home() {
             onExportSongList={() => exportSetlistSongList(exportSetlistId)}
             onExportOther={(ext) => exportSetlistChordPro(exportSetlistId, ext)}
             onClose={closeSetlistExport}
+          />
+        );
+      })()}
+
+      {shareSetlistId && (() => {
+        const folder = folders.find((f) => f.id === shareSetlistId);
+        if (!folder) return null;
+        const count = folderSongs.filter((fs) => fs.folderId === shareSetlistId).length;
+        const myTeams = groups.flatMap((g) => {
+          const me = groupMembers.find((m) => m.groupId === g.id && m.userId === user.id);
+          return me ? [{
+            id: g.id, name: g.name,
+            memberCount: groupMembers.filter((m) => m.groupId === g.id).length,
+            canShare: me.role === "leader" || me.role === "co_leader" || me.role === "editor",
+          }] : [];
+        });
+        return (
+          <SetlistShareSheet
+            setlistName={folder.name}
+            songCount={count}
+            previewUrl={setlistShareUrl(folder.id)}
+            isOwner={folder.ownerId === user.id}
+            teams={myTeams}
+            sharedTeamIds={folderTeamIds(folder)}
+            teamName={(id) => groups.find((g) => g.id === id)?.name ?? null}
+            multiTeam={setlistTeamsReady}
+            onSendCopy={() => exportSetlistBundle(shareSetlistId)}
+            copyReady={!isIOS() || (printSongsFor === shareSetlistId && printSongs != null)}
+            copyLoadFailed={printLoadFailed === shareSetlistId}
+            onRetryCopy={() => setPrintLoadTry((n) => n + 1)}
+            onSaveTeams={(ids) => setSetlistTeams(shareSetlistId, ids)}
+            showToast={showToast}
+            onClose={closeSetlistShare}
           />
         );
       })()}

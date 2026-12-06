@@ -24,6 +24,9 @@ export type Folder = {
   createdAt: number;
   date?: string;
   groupId?: string | null;
+  // Every team the setlist is shared with (setlist_teams), primary first-linked
+  // order. groupId is one of them (or the only one before multi-team sharing).
+  teamIds?: string[];
   ownerId?: string;
 };
 
@@ -92,6 +95,9 @@ export type FoldersViewProps = {
   onLibraryViewChange: (v: "grid" | "list") => void;
   onUpdateDate: (id: string, date: string | null) => Promise<void>;
   onExportSetlist: (folderId: string) => void;
+  // Opens the setlist's Share sheet (preview link, .worship copy, teams).
+  // Without it the header's share button copies the preview link, as before.
+  onShareSetlist?: (folderId: string) => void;
   // Whether the current user may edit this folder/setlist. False for a plain
   // team member viewing a shared team setlist — mutating controls are hidden.
   // RLS is the real gate; this is UI convenience.
@@ -152,7 +158,7 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://worshipplus.verce
 
 // Public shareable URL for a setlist — deep-links to that specific setlist's
 // page (/setlist/{id}), not the homepage.
-function setlistShareUrl(folderId: string): string {
+export function setlistShareUrl(folderId: string): string {
   return `${SITE_URL}/setlist/${folderId}`;
 }
 
@@ -953,7 +959,7 @@ function useRowDragReorder(items: Song[], onCommit: (orderedSongIds: string[]) =
 
 function SetlistDetail({
   folder, currentSongs, folderSongs, cachedSongIds, onNavigate, onRename, onDelete,
-  onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist,
+  onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist, onShareSetlist,
   setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onMoveToTeam, onOpenTeam, canEditFolder, canDeleteFolder,
   songLinks, onAddLink, onUpdateLink, onDeleteLink, onReorderLinks, canEditSong, online, sharedSongsReady, privateVersionFor,
   myVersionsFor, presenterToggleReady, onMyVersion,
@@ -1016,7 +1022,9 @@ function SetlistDetail({
           onConfirm: () => { onDelete(folder.id); onNavigate("all"); showToast("Setlist deleted"); },
         })}
         canDelete={canDeleteFolder(folder)}
-        onShare={() => { void navigator.clipboard.writeText(setlistShareUrl(folder.id)); showToast("Setlist link copied"); }}
+        onShare={onShareSetlist
+          ? () => onShareSetlist(folder.id)
+          : () => { void navigator.clipboard.writeText(setlistShareUrl(folder.id)); showToast("Setlist link copied"); }}
         onExport={() => onExportSetlist(folder.id)}
         canEdit={canEdit}
       />
@@ -2161,11 +2169,14 @@ function DetailHeader({
         <button
           type="button"
           onClick={onShare}
-          title="Copy share link"
-          aria-label="Copy share link"
-          className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-[#6350ef] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+          title="Share setlist"
+          aria-label="Share setlist"
+          data-setlist-share
+          className="h-7 px-2.5 max-[399px]:w-7 max-[399px]:px-0 rounded-lg flex items-center justify-center gap-1.5 text-xs font-semibold text-[#6350ef] dark:text-[#b3a3ff] bg-[#efe9fe] dark:bg-[#2a2440] hover:bg-[#e4dcfd] dark:hover:bg-[#352d52] transition-colors shrink-0"
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          {/* Narrow phones: icon only, so the setlist name keeps its room. */}
+          <span className="max-[399px]:sr-only">Share</span>
         </button>
       )}
       {canDelete && (

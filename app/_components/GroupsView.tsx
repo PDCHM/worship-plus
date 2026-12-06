@@ -9,6 +9,7 @@ import type { Song } from "@/lib/song";
 import { initialsFrom, PersonGlyph } from "@/app/_components/Avatar";
 import { SearchField, type Folder } from "@/app/_components/FoldersView";
 import ConfirmDialog from "@/app/_components/ConfirmDialog";
+import { folderTeamIds } from "@/lib/setlistTeams";
 
 export type Group = { id: string; name: string; inviteToken: string; createdAt: number; };
 // Role ladder: leader (the team Owner) → co_leader → editor → member. The
@@ -403,7 +404,7 @@ function LeaderView({ group, onBack, userId, groupMembers, groupSongs, songs, fo
   };
   const sharedSongIds = new Set(groupSongs.filter(gs => gs.groupId === group.id).map(gs => gs.songId));
   const sharedSongs = songs.filter(s => sharedSongIds.has(s.id));
-  const teamSetlists = folders.filter(f => f.type === "setlist" && f.groupId === group.id);
+  const teamSetlists = folders.filter(f => f.type === "setlist" && folderTeamIds(f).includes(group.id));
   return (
     <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-6">
       <button type="button" onClick={onBack} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 mb-3 transition-colors">
@@ -1052,7 +1053,7 @@ export function TeamMembersSheet({ groupId, onClose, userId, groups, groupMember
 function MemberView({ group, onBack, userId, groupMembers, groupSongs, songs, folders, onOpenSong, onOpenSetlist, initialTeamTab }: { group: Group; onBack: () => void } & GroupsViewProps) {
   const sharedSongIds = new Set(groupSongs.filter(gs => gs.groupId === group.id).map(gs => gs.songId));
   const sharedSongs = songs.filter(s => sharedSongIds.has(s.id));
-  const teamSetlists = folders.filter(f => f.type === "setlist" && f.groupId === group.id);
+  const teamSetlists = folders.filter(f => f.type === "setlist" && folderTeamIds(f).includes(group.id));
   // Editors also land here (only leaders get the management view), so show the
   // viewer's actual role rather than assuming Member.
   const myRole: MemberRole = groupMembers.find(m => m.groupId === group.id && m.userId === userId)?.role ?? "member";
