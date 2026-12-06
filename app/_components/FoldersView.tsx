@@ -982,7 +982,7 @@ function useRowDragReorder(items: Song[], onCommit: (orderedSongIds: string[]) =
 function SetlistDetail({
   folder, currentSongs, folderSongs, cachedSongIds, onNavigate, onRename, onDelete,
   onAddSongs, onRemoveSong, onCommitOrder, onOpenSong, onUpdateDate, onExportSetlist, onShareSetlist,
-  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onPickSetlistTeams, onOpenTeam, canEditFolder, canDeleteFolder,
+  setlistEvents, onAddEvent, onUpdateEvent, onDeleteEvent, canUseCalendar, onRequireUpgrade, showToast, teams, currentUserId, onPickSetlistTeams, canEditFolder, canDeleteFolder,
   songLinks, onAddLink, onUpdateLink, onDeleteLink, onReorderLinks, canEditSong, online, sharedSongsReady, privateVersionFor,
   myVersionsFor, presenterToggleReady, onMyVersion,
 }: { folder: Folder; currentSongs: Song[] } & FoldersViewProps) {
@@ -1058,7 +1058,7 @@ function SetlistDetail({
           onChange={(d) => onUpdateDate(folder.id, d)} />
         <div className="ml-auto min-w-0 flex justify-end">
           <SetlistTeamsControl teamIds={folderTeamIds(folder)} teams={teams} isOwner={isOwner}
-            onPick={onPickSetlistTeams ? () => onPickSetlistTeams(folder.id) : undefined} onOpenTeam={onOpenTeam} />
+            onPick={onPickSetlistTeams ? () => onPickSetlistTeams(folder.id) : undefined} />
         </div>
       </div>
 
@@ -1964,19 +1964,15 @@ const TeamPeopleIcon = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
 );
 
-// The setlist's team control (top of the setlist). Shows the real sharing
-// state — "Personal", the team, or "<team> +N" — and, for the owner, opens the
-// multi-team picker (the same one as Share → Share with team).
-//   • one team: the chip opens that team's members; "Change" opens the picker
-//   • several teams: the chip and "Change" both open the picker
-//   • not shared: the "Personal" chip opens the picker
-// Non-owners see the label only (tappable to the members of a single team).
-function SetlistTeamsControl({ teamIds, teams, isOwner, onPick, onOpenTeam }: {
+// The setlist's team control (top of the setlist) — the only team control
+// there. Shows the real sharing state — "Personal", the team, or "<team> +N" —
+// and, for the owner, tapping it opens the multi-team picker (the same one as
+// Share → Share with team). Non-owners see the label only.
+function SetlistTeamsControl({ teamIds, teams, isOwner, onPick }: {
   teamIds: string[];
   teams: TeamOption[];
   isOwner: boolean;
   onPick?: () => void;
-  onOpenTeam?: (groupId: string) => void;
 }) {
   const label = teamsLabel(teamIds, teams);
   const parts = teamsLabelParts(teamIds, teams);
@@ -1986,23 +1982,18 @@ function SetlistTeamsControl({ teamIds, teams, isOwner, onPick, onOpenTeam }: {
       {parts.more && <span className="shrink-0 font-semibold">{parts.more}</span>}
     </span>
   );
-  const single = teamIds.length === 1 ? teamIds[0] : null;
-  const membersOpenable = !!single && !!onOpenTeam && teams.some((t) => t.id === single);
   const canPick = isOwner && !!onPick;
-  const pillCls = "inline-flex min-w-0 items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300";
-  const chevronDown = <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="6 9 12 15 18 9"/></svg>;
   const shared = teamIds.length > 0;
+  const pillCls = "inline-flex min-w-0 items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300";
   return (
-    <div className="relative min-w-0 flex items-center gap-1.5" data-setlist-teams={teamIds.join(",")}>
-      {membersOpenable ? (
-        <TeamOpenChip name={label} onClick={() => onOpenTeam!(single!)} />
-      ) : canPick ? (
-        <button type="button" onClick={onPick} data-team-chip
-          aria-label={shared ? `Shared with ${teamIds.length} team${teamIds.length === 1 ? "" : "s"} — change teams` : "Personal — share with a team"}
+    <div className="relative min-w-0 flex items-center" data-setlist-teams={teamIds.join(",")}>
+      {canPick ? (
+        <button type="button" onClick={onPick} data-team-chip aria-haspopup="dialog"
+          aria-label={shared ? `${label} — change which teams this setlist is shared with` : "Personal — share with a team"}
           className={pillCls + " hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors"}>
           <TeamPeopleIcon />
           {labelEl}
-          {!shared && chevronDown}
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
       ) : (
         <span className={pillCls} data-team-chip>
@@ -2010,27 +2001,7 @@ function SetlistTeamsControl({ teamIds, teams, isOwner, onPick, onOpenTeam }: {
           {labelEl}
         </span>
       )}
-      {canPick && shared && (
-        <button type="button" onClick={onPick} data-team-change
-          aria-label="Change which teams this setlist is shared with"
-          className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full text-xs font-semibold whitespace-nowrap bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
-          Change
-          {chevronDown}
-        </button>
-      )}
     </div>
-  );
-}
-
-/** Tappable team chip: "👥 <Team> ›" — opens the team's members sheet. */
-function TeamOpenChip({ name, onClick }: { name: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={`${name} — view team members`} title="View team members"
-      className="inline-flex min-w-0 items-center gap-1.5 h-7 pl-2.5 pr-2 rounded-full text-xs font-normal whitespace-nowrap bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/60 transition-colors">
-      <TeamPeopleIcon />
-      <span className="min-w-0 max-w-[10rem] truncate">{name}</span>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0"><polyline points="9 18 15 12 9 6"/></svg>
-    </button>
   );
 }
 
