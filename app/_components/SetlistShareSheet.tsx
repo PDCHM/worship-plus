@@ -163,7 +163,7 @@ export default function SetlistShareSheet({
                     <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">Send preview</span>
                     <Badge kind="view" />
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">Read-only web link to the song list</p>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-snug">Read-only — no account needed.</p>
                 </div>
                 {Chevron}
               </button>

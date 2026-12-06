@@ -3141,3 +3141,51 @@ create trigger setlist_teams_sync_folder
   after insert or delete on public.setlist_teams
   for each row execute function public.setlist_teams_sync_folder();
 
+
+
+-- ============================================================================
+-- Mirrored from supabase/migrations/20261207120000_setlist_public_preview.sql
+-- (no-account "Send preview" page). Keep the two in sync.
+-- ============================================================================
+create or replace function public.setlist_public_preview(p_setlist_id uuid)
+returns table (
+  name         text,
+  event_dates  date[],
+  songs        jsonb
+)
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select
+    f.name,
+    coalesce((
+      select array_agg(d order by d)
+      from (
+        select distinct (e.event_date at time zone 'UTC')::date as d
+        from public.setlist_events e
+        where e.folder_id = f.id and e.event_type in ('event', 'service')
+        limit 50
+      ) ev
+    ), '{}'::date[]),
+    coalesce((
+      select jsonb_agg(jsonb_build_object('title', s.title, 'artist', s.artist, 'key', s.key) order by fs.position, fs.id)
+      from (
+        select fs0.song_id, fs0.position, fs0.id
+        from public.folder_songs fs0
+        where fs0.folder_id = f.id
+        order by fs0.position, fs0.id
+        limit 200
+      ) fs
+      join public.songs s on s.id = fs.song_id and not coalesce(s.is_draft, false)
+    ), '[]'::jsonb)
+  from public.folders f
+  where p_setlist_id is not null
+    and f.id   = p_setlist_id
+    and f.type = 'setlist'
+  limit 1;
+$$;
+
+revoke all on function public.setlist_public_preview(uuid) from public;
+grant execute on function public.setlist_public_preview(uuid) to anon, authenticated;

@@ -13,8 +13,14 @@ import { isPaidPlan } from "@/lib/plans";
 // Where to send the user after auth. If they arrived from a paid pricing CTA
 // (/login?plan=team), carry the plan so /app can auto-resume Stripe Checkout.
 function postAuthNext(): string {
-  const plan = new URLSearchParams(window.location.search).get("plan");
-  return plan && isPaidPlan(plan) ? `/app?plan=${encodeURIComponent(plan)}` : "/app";
+  const params = new URLSearchParams(window.location.search);
+  const plan = params.get("plan");
+  if (plan && isPaidPlan(plan)) return `/app?plan=${encodeURIComponent(plan)}`;
+  // "Open in Worship+" on a shared setlist page: land on that setlist after
+  // signing in. Only this exact shape is honoured (no open redirect).
+  const next = params.get("next");
+  if (next && /^\/app\?setlist=[A-Za-z0-9-]{1,64}$/.test(next)) return next;
+  return "/app";
 }
 
 // The OAuth/magic-link redirect target. Threads `next` through the callback so
