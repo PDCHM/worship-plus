@@ -1523,6 +1523,11 @@ export default function SongEditor({
   // (default ON; persisted per device).
   const [fitLayout, setFitLayout] = useState<FitLayout | null>(null);
   const [fitPageState, setFitPageState] = useState<{ key: string; page: number } | null>(null);
+  // Opening a song lands at the TOP (title, Key/Capo/Tempo, play controls,
+  // section tabs) so the editor controls are seen first. While this is set the
+  // paged view's "scroll the page up under the app header" is held back; the
+  // first page turn clears it and that behaviour resumes as before.
+  const landTopRef = useRef(true);
   const [fitAuto, setFitAutoState] = useState<boolean>(() => {
     try { return localStorage.getItem(FIT_AUTO_KEY) !== "false"; } catch { return true; }
   });
@@ -2422,6 +2427,12 @@ export default function SongEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitMeasuring, fitKey]);
 
+  // Open at the top of the editor, whatever the previous screen's scroll was.
+  useLayoutEffect(() => {
+    if (!presenting) window.scrollTo(0, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Regular view: after a (re)measure or a page turn, scroll so the whole page
   // is on screen — "screen" pages (phones) sit just under the app header;
   // "natural" pages (tablets) need at most a small scroll. Only when the page
@@ -2432,6 +2443,7 @@ export default function SongEditor({
     if (!wrap || !fitLayout) return;
     const spacer = fitSpacerRef.current;
     if (spacer) spacer.style.height = "0px";
+    if (landTopRef.current) return;   // just opened: stay at the top
     const r = wrap.getBoundingClientRect();
     const area = fitScreenArea();
     if (r.top >= area.top - 1 && r.bottom <= area.bottom + 17) return;
@@ -2482,6 +2494,7 @@ export default function SongEditor({
     const p = Math.min(fitPageCount - 1, Math.max(0, page));
     const first = fitLayout!.pages[p]?.[0];
     if (first) fitAnchorRef.current = { s: first.sectionIndex, line: first.lineStart };
+    landTopRef.current = false;   // the reader is paging now — keep pages in view
     setFitPageState({ key: fitLayout!.key, page: p });
   };
   // Column control (edit toolbar, present header, Quick Actions): Auto or a
