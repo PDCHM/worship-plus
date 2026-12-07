@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { enforceAiAccess } from "@/lib/aiGate";
+import { createClient } from "@/lib/supabase/server";
+import { claimPhotoImport, photoImportLimitMessage } from "@/lib/photoImportLimit";
 
 // Import a song from PHOTO(s)/screenshot(s) of a chord chart. Stage 2 accepts
 // MULTIPLE images (a multi-page song) and merges them into one song, in order.
@@ -101,6 +103,18 @@ export async function POST(request: Request) {
   images = images.slice(0, 10);
   if (images.length === 0) {
     return NextResponse.json({ error: "No image provided." }, { status: 400 });
+  }
+
+  // Rate limit (10/hour, 30/Singapore day, per user) — checked and recorded in
+  // the database right before the expensive vision call, with the caller's own
+  // session (enforceAiAccess above already rejected anyone signed out). Fails
+  // open on a check error; see lib/photoImportLimit.ts.
+  const limit = await claimPhotoImport(await createClient());
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: photoImportLimitMessage(limit), code: "rate_limited", scope: limit.scope, retryAfterSeconds: limit.retryAfterSeconds },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } },
+    );
   }
 
   const client = new Anthropic({ apiKey });

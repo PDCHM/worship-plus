@@ -931,6 +931,8 @@ export default function Home() {
   // Help / icon legend — display only, opened from the user menu.
   const [helpOpen, setHelpOpen] = useState(false);
   const [importingPhoto, setImportingPhoto] = useState(false);
+  // Inline message in the photo-import sheet (the server rate limit, 429).
+  const [photoImportNotice, setPhotoImportNotice] = useState<string | null>(null);
   const [importCount, setImportCount] = useState(1); // #pages, for the overlay text
 
   const isFirstRender = useRef(true);
@@ -2359,6 +2361,7 @@ export default function Home() {
     if (!files.length) return;
     if (!guardOnline()) return;
     setImportCount(files.length);
+    setPhotoImportNotice(null);
     setImportingPhoto(true); // modal stays open showing its busy state; closes on success
     const target = addTargetFolderId;
     setAddTargetFolderId(null);
@@ -2385,6 +2388,12 @@ export default function Home() {
       try { json = await res.json(); } catch { /* handled below */ }
       if (res.status === 401) { showToast("Please sign in again."); return; }
       if (res.status === 403 || json?.error === "upgrade_required") { setUpgradeModal({ reason: "Photo import" }); return; }
+      // Server-side rate limit (10/hour, 30/day). The sheet stays open with the
+      // photos staged and shows the message inline (a toast would sit behind it).
+      if (res.status === 429) {
+        setPhotoImportNotice(typeof json?.error === "string" && json.error ? json.error : "You've hit the photo-import limit — try again later.");
+        return;
+      }
       if (!res.ok || !json || json.error === "unreadable" || !Array.isArray(json.sections)) {
         showToast(
           json?.error && json.error !== "unreadable" && json.error !== "upgrade_required"
@@ -3836,7 +3845,7 @@ export default function Home() {
 
       {/* Photo import — staging sheet (add one or several pages), then vision. */}
       {photoModalOpen && (
-        <PhotoImportModal onClose={() => setPhotoModalOpen(false)} onImport={importFromPhotos} busy={importingPhoto} />
+        <PhotoImportModal onClose={() => { setPhotoModalOpen(false); setPhotoImportNotice(null); }} onImport={importFromPhotos} busy={importingPhoto} notice={photoImportNotice} />
       )}
 
       {/* Deleting a setlist that holds my private versions. */}

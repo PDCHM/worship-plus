@@ -8,11 +8,15 @@ import { prepareImageFile } from "@/lib/image/prepare";
 // them in page order, can remove any, then imports — the parent sends them all
 // to the vision route and merges them into one song for review.
 export default function PhotoImportModal({
-  onClose, onImport, busy,
+  onClose, onImport, busy, notice = null,
 }: {
   onClose: () => void;
   onImport: (files: File[]) => void;
   busy: boolean;
+  // A message from the parent about the last import (e.g. the server's rate
+  // limit), shown in the same alert line as the sheet's own errors. Shown
+  // here rather than as a toast, which would sit behind this sheet.
+  notice?: string | null;
 }) {
   const [items, setItems] = useState<{ file: File; url: string }[]>([]);
   const [preparing, setPreparing] = useState(false);
@@ -99,8 +103,8 @@ export default function PhotoImportModal({
             </div>
           )}
 
-          {error && (
-            <p className="text-xs text-rose-700 dark:text-rose-400" role="alert">{error}</p>
+          {(notice || error) && (
+            <p className="text-xs text-rose-700 dark:text-rose-400" role="alert" data-photo-import-notice={notice ? "" : undefined}>{notice || error}</p>
           )}
 
           <button type="button" onClick={() => inputRef.current?.click()} disabled={busy || preparing || items.length >= MAX}
