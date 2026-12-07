@@ -3452,3 +3452,198 @@ end $$;
 
 drop table if exists _exec_before;
 reset search_path;
+
+
+-- ============================================================================
+-- Mirrored from supabase/migrations/20261209120000_harden_join_team_slot_and_4arg_group.sql
+-- (join_team_slot + 4-arg create_worship_group wrapped with auth guards; both
+-- exist only in the live DB, so on a fresh build this section is a no-op).
+-- Keep the two in sync; the migration also holds the DOWN block.
+-- Differences here: no begin/commit, session search_path (reset below), and
+-- a temp table dropped explicitly.
+-- ============================================================================
+
+-- Objects are printed schema-qualified only when public isn't on the path.
+set search_path = pg_catalog;   -- reset at the end of this section
+
+create schema if not exists wp_private;
+revoke all on schema wp_private from public, anon, authenticated;
+
+drop table if exists _wrap;
+create temporary table _wrap (
+  fn        text primary key,     -- public identity, e.g. public.join_team_slot(uuid)
+  impl      text not null,        -- wp_private name
+  auth_exec boolean not null,     -- authenticated could EXECUTE before
+  svc_exec  boolean not null      -- service_role could EXECUTE before
+);
+
+
+-- ── Move each live function aside (unchanged) ───────────────────────────────
+do $$
+declare
+  t record;
+  v_oid oid;
+begin
+  for t in
+    select * from (values
+      ('public.join_team_slot(uuid)',                            'join_team_slot_impl'),
+      ('public.create_worship_group(text, text, text, text)',    'create_worship_group_4arg_impl')
+    ) v(fn, impl)
+  loop
+    v_oid := to_regprocedure(t.fn);
+
+    -- Already wrapped by an earlier run: keep the wrapper and its original.
+    if to_regproc('wp_private.' || t.impl) is not null then
+      raise notice '% already wrapped — left as is', t.fn;
+      continue;
+    end if;
+    if v_oid is null then
+      raise notice '% does not exist — skipped', t.fn;
+      continue;
+    end if;
+    if not (select prosecdef from pg_proc where oid = v_oid) then
+      raise exception '% is not SECURITY DEFINER — review it before wrapping', t.fn;
+    end if;
+
+    insert into _wrap values (
+      t.fn, t.impl,
+      has_function_privilege('authenticated', v_oid, 'EXECUTE'),
+      has_function_privilege('service_role',  v_oid, 'EXECUTE'));
+
+    execute format('alter function %s set schema wp_private', t.fn);
+    execute format('alter function wp_private.%s rename to %I',
+                   substr(t.fn, length('public.') + 1), t.impl);
+    execute format('revoke all on function wp_private.%I from public, anon, authenticated', t.impl);
+  end loop;
+end $$;
+
+
+-- ── Create the wrappers (same signature / return type as the originals) ─────
+do $$
+declare
+  w        record;
+  v_impl   oid;
+  v_name   text;
+  v_args   text;
+  v_call   text;
+  v_guard  text;
+  v_ret    text;
+  v_body   text;
+begin
+  for w in select * from _wrap loop
+    v_impl := to_regproc('wp_private.' || w.impl)::oid;
+    v_name := split_part(substr(w.fn, length('public.') + 1), '(', 1);
+
+    -- $1, $2, … — positional, so parameter names don't matter here.
+    select string_agg('$' || i, ', ' order by i) into v_args
+    from generate_series(1, (select pronargs from pg_proc where oid = v_impl)) i;
+    v_call := format('wp_private.%I(%s)', w.impl, coalesce(v_args, ''));
+
+    if v_name = 'join_team_slot' then
+      v_guard := $g$
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+
+  select gm.id, gm.group_id, gm.user_id, gm.status
+    into v_slot
+    from public.group_members gm
+   where gm.id = $1
+   for update;
+
+  if v_slot.id is null then
+    raise exception 'invite slot not found' using errcode = 'P0002';
+  end if;
+
+  if v_slot.user_id is null then
+    if v_slot.status is distinct from 'pending' then
+      raise exception 'this invite is no longer open' using errcode = '42501';
+    end if;
+    if exists (select 1 from public.group_members gm
+                where gm.group_id = v_slot.group_id and gm.user_id = v_uid) then
+      raise exception 'you are already a member of this team' using errcode = '23505';
+    end if;
+  elsif v_slot.user_id <> v_uid then
+    raise exception 'this invite has already been claimed by someone else' using errcode = '42501';
+  end if;
+  -- else: the caller's own row — allowed.
+$g$;
+    else
+      v_guard := $g$
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+$g$;
+    end if;
+
+    if (select proretset from pg_proc where oid = v_impl) then
+      v_ret := format('return query select * from %s;%sreturn;', v_call, E'\n  ');
+    elsif pg_get_function_result(v_impl) = 'void' then
+      v_ret := format('perform %s;%sreturn;', v_call, E'\n  ');
+      -- Re-joining your own, already-joined row: nothing to change. Skipping
+      -- the original's no-op UPDATE avoids the guard trigger reading it as a
+      -- reorder (managers only).
+      if v_name = 'join_team_slot' then
+        v_ret := E'if v_slot.user_id = v_uid and v_slot.status = \'joined\' then\n    return;\n  end if;\n  ' || v_ret;
+      end if;
+    else
+      v_ret := format('return %s;', v_call);
+    end if;
+
+    v_body := E'\n#variable_conflict use_column\ndeclare\n  v_uid  uuid;\n  v_slot record;\nbegin'
+              || v_guard || E'\n  ' || v_ret || E'\nend;\n';
+
+    execute format(
+      'create function public.%I(%s) returns %s language plpgsql security definer set search_path = public as %L',
+      v_name, pg_get_function_arguments(v_impl), pg_get_function_result(v_impl), v_body);
+
+    execute format('revoke all on function %s from public, anon', w.fn);
+    if w.auth_exec then
+      execute format('grant execute on function %s to authenticated', w.fn);
+    end if;
+    if w.svc_exec then
+      execute format('grant execute on function %s to service_role', w.fn);
+    end if;
+  end loop;
+end $$;
+
+
+-- ── Self-check ──────────────────────────────────────────────────────────────
+do $$
+declare w record; v_pub oid; v_impl oid;
+begin
+  for w in select * from _wrap loop
+    v_pub  := to_regprocedure(w.fn)::oid;
+    v_impl := to_regproc('wp_private.' || w.impl)::oid;
+    if v_pub is null or v_impl is null then
+      raise exception 'self-check: % wrapper or original missing', w.fn;
+    end if;
+    if not (select prosecdef from pg_proc where oid = v_pub) then
+      raise exception 'self-check: % wrapper is not SECURITY DEFINER', w.fn;
+    end if;
+    if pg_get_function_arguments(v_pub) <> pg_get_function_arguments(v_impl)
+       or pg_get_function_result(v_pub) <> pg_get_function_result(v_impl) then
+      raise exception 'self-check: % signature changed', w.fn;
+    end if;
+    if has_function_privilege('anon', v_pub, 'EXECUTE') then
+      raise exception 'self-check: anon can execute %', w.fn;
+    end if;
+    if has_function_privilege('authenticated', v_pub, 'EXECUTE') is distinct from w.auth_exec
+       or has_function_privilege('service_role', v_pub, 'EXECUTE') is distinct from w.svc_exec then
+      raise exception 'self-check: authenticated/service_role EXECUTE on % changed', w.fn;
+    end if;
+    if has_function_privilege('anon', v_impl, 'EXECUTE')
+       or has_function_privilege('authenticated', v_impl, 'EXECUTE') then
+      raise exception 'self-check: original % is still callable by clients', w.impl;
+    end if;
+  end loop;
+  if has_schema_privilege('anon', 'wp_private', 'USAGE')
+     or has_schema_privilege('authenticated', 'wp_private', 'USAGE') then
+    raise exception 'self-check: wp_private is reachable by clients';
+  end if;
+end $$;
+
+drop table if exists _wrap;
+reset search_path;
