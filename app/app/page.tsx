@@ -931,8 +931,12 @@ export default function Home() {
   // Help / icon legend — display only, opened from the user menu.
   const [helpOpen, setHelpOpen] = useState(false);
   const [importingPhoto, setImportingPhoto] = useState(false);
-  // Inline message in the photo-import sheet (the server rate limit, 429).
+  // Inline message in the photo-import sheet (rate limit, unreadable chart,
+  // sign-in). Toasts sit behind the sheet (z-50 vs z-60), so while the sheet is
+  // open its errors go here; with the sheet closed they stay toasts.
   const [photoImportNotice, setPhotoImportNotice] = useState<string | null>(null);
+  const photoModalOpenRef = useRef(false);
+  useEffect(() => { photoModalOpenRef.current = photoModalOpen; }, [photoModalOpen]);
   const [importCount, setImportCount] = useState(1); // #pages, for the overlay text
 
   const isFirstRender = useRef(true);
@@ -2357,6 +2361,11 @@ export default function Home() {
   // TOGETHER to the vision route (which merges them into one song in order), then
   // opened in the editor as an unsaved draft for review. Single-image is just the
   // n=1 case, so nothing about Stage 1's behaviour changes.
+  // Photo-import error: inline in the sheet when it's open, a toast otherwise.
+  const photoImportError = (msg: string) => {
+    if (photoModalOpenRef.current) setPhotoImportNotice(msg);
+    else showToast(msg);
+  };
   const importFromPhotos = async (files: File[]) => {
     if (!files.length) return;
     if (!guardOnline()) return;
@@ -2386,16 +2395,16 @@ export default function Home() {
       });
       let json: { error?: string; sections?: unknown } | null = null;
       try { json = await res.json(); } catch { /* handled below */ }
-      if (res.status === 401) { showToast("Please sign in again."); return; }
+      if (res.status === 401) { photoImportError("Please sign in again."); return; }
       if (res.status === 403 || json?.error === "upgrade_required") { setUpgradeModal({ reason: "Photo import" }); return; }
       // Server-side rate limit (10/hour, 30/day). The sheet stays open with the
       // photos staged and shows the message inline (a toast would sit behind it).
       if (res.status === 429) {
-        setPhotoImportNotice(typeof json?.error === "string" && json.error ? json.error : "You've hit the photo-import limit — try again later.");
+        photoImportError(typeof json?.error === "string" && json.error ? json.error : "You've hit the photo-import limit — try again later.");
         return;
       }
       if (!res.ok || !json || json.error === "unreadable" || !Array.isArray(json.sections)) {
-        showToast(
+        photoImportError(
           json?.error && json.error !== "unreadable" && json.error !== "upgrade_required"
             ? json.error
             : "Couldn't read this clearly — try a clearer photo or add manually.",
@@ -2417,7 +2426,7 @@ export default function Home() {
       const detail = [files.length > 1 ? `${files.length} pages` : "", toCheck ? `${toCheck} chord${toCheck === 1 ? "" : "s"} to check` : ""].filter(Boolean).join(", ");
       showToast(detail ? `Review the imported song (${detail}), then Save` : "Review the imported song, then Save");
     } catch {
-      showToast("Couldn't read this clearly — try a clearer photo or add manually.");
+      photoImportError("Couldn't read this clearly — try a clearer photo or add manually.");
     } finally {
       setImportingPhoto(false);
     }
