@@ -2385,7 +2385,7 @@ export default function Home() {
         } catch { /* skipped — reported by the empty check below */ }
       }
       if (!images.length) {
-        showToast("Couldn't read these clearly — try clearer photos or add manually.");
+        photoImportError("Couldn't read these clearly — try clearer photos or add manually.");
         return;
       }
       const res = await fetch("/api/import-photo", {
