@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
+import { createClient } from "@/lib/supabase/server";
 import { extractDocx, extractPptx, extractPdfPages, joinPdfPages, extractRtf, extractSbp } from "@/lib/extract-text";
 
 // Extracts plain text from uploaded song files so the client can parse them
@@ -11,6 +12,14 @@ import { extractDocx, extractPptx, extractPdfPages, joinPdfPages, extractRtf, ex
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export async function POST(request: Request) {
+  // Signed-in users only (the library's file import is the sole caller), like
+  // the other import routes: 401 before the upload is even read.
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
+  }
+
   let file: File | null = null;
   try {
     const form = await request.formData();

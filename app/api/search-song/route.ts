@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { enforceAiAccess } from "@/lib/aiGate";
+import { FEATURE_ONLINE_SEARCH } from "@/lib/flags";
 
 // AI song search. The client posts a short lyric fragment (or a title); we ask
 // Claude to identify the worship song and return its title, artist, a sensible
@@ -39,6 +40,12 @@ function extractJson(text: string): string {
 }
 
 export async function POST(request: Request) {
+  // Feature hidden (lib/flags.ts: "Search Online" entry point) → the route is
+  // closed too: 404 before any auth, DB or AI work. Flip the flag to revive.
+  if (!FEATURE_ONLINE_SEARCH) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+
   // Server-side auth + plan gate BEFORE any AI work (401 anon / 403 not entitled).
   const denied = await enforceAiAccess("ai_search");
   if (denied) return denied;
