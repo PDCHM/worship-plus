@@ -1,0 +1,133 @@
+name: Database backup
+
+# Daily, encrypted, OFF-Supabase backup of the Worship+ database. We are on
+# Supabase's Free plan, which has no managed backups — this is the backup.
+#
+#   backup job  pg_dump (v17, from the postgres:17 image — the DB is Postgres 17)
+#               of the app's own schemas: public, wp_private, wp_audit (any that
+#               exist) → gzip → gpg symmetric AES-256. The plain dump is
+#               streamed through a pipe and never written to disk. Uploaded as a
+#               GitHub Actions artifact, kept 30 days.
+#   verify job  downloads that artifact exactly as stored, decrypts it, restores
+#               it into a throwaway PostgreSQL 17 service container, and checks
+#               every table's row count (and the number of functions, policies,
+#               triggers, indexes, constraints) against the live DB at backup
+#               time. The run fails if anything doesn't match — a backup that
+#               doesn't restore is worthless.
+#
+# NOT included: the Supabase-managed schemas — auth (auth.users, identities,
+# sessions), storage, realtime, extensions. Ten app tables reference
+# auth.users(id), so restoring into a NEW Supabase project also needs the users
+# (see scripts/db-backup/README.md, "Users / auth"). The verify job stands in
+# placeholder user ids so it can prove the app data itself restores.
+#
+# Secrets (repo → Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL       SESSION-mode pooler connection string (port 5432,
+#                         user postgres.<project-ref>). GitHub runners are
+#                         IPv4-only and the direct db.<ref>.supabase.co host is
+#                         IPv6-only; the transaction pooler (6543) can't run
+#                         pg_dump.
+#   DB_BACKUP_PASSPHRASE  long random passphrase for gpg. Keep a copy OUTSIDE
+#                         GitHub (password manager) — secrets can't be read
+#                         back, and without it the backups can't be decrypted.
+#
+# This repo is PUBLIC: anyone signed in to GitHub can download its artifacts
+# and read its logs. The artifact is encrypted, and the logs print only sizes
+# and totals — never row counts per table or any data.
+#
+# Restore runbook: scripts/db-backup/README.md
+
+on:
+  schedule:
+    # 19:17 UTC = 03:17 Singapore — the quietest hour, well away from the
+    # keep-alive job (06:00 UTC). Off the hour because GitHub delays :00 runs.
+    - cron: "17 19 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # PostgreSQL 17 client tools (pg_dump 17) + gpg, from the official image.
+    container: postgres:17
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets are set
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -n "$SUPABASE_DB_URL" ] || missing="$missing SUPABASE_DB_URL"
+          [ -n "$DB_BACKUP_PASSPHRASE" ] || missing="$missing DB_BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repo secret(s):$missing — see .github/workflows/db-backup.yml"
+            exit 1
+          fi
+          case "$SUPABASE_DB_URL" in
+            *:6543/*) echo "::error::SUPABASE_DB_URL uses the transaction pooler (6543); pg_dump needs the SESSION pooler (5432)"; exit 1 ;;
+            *@db.*.supabase.co*) echo "::error::SUPABASE_DB_URL is the direct (IPv6-only) host; use the Session pooler string"; exit 1 ;;
+          esac
+
+      - name: Dump, compress and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: "30"
+          PGAPPNAME: worship-plus-backup
+        run: bash scripts/db-backup/backup.sh backup
+
+      - name: Name the artifact
+        id: name
+        run: echo "artifact=worship-plus-db-$(date -u +%Y-%m-%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload encrypted backup (kept 30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: backup/
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0 # already gzip + encrypted
+
+  verify:
+    needs: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: postgres:17
+    services:
+      # Throwaway, empty PostgreSQL 17 that lives only for this job.
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: throwaway
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the backup exactly as stored
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.backup.outputs.artifact }}
+          path: downloaded
+
+      - name: Decrypt, restore into throwaway Postgres 17, compare counts
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.DB_BACKUP_PASSPHRASE }}
+        run: |
+          cat downloaded/MANIFEST.txt
+          bash scripts/db-backup/restore.sh downloaded \
+            "postgresql://postgres:throwaway@scratch:5432/postgres" --plain-postgres
