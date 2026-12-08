@@ -5,21 +5,23 @@ name: Database backup
 #
 #   backup job  pg_dump (v17, from the postgres:17 image — the DB is Postgres 17)
 #               of the app's own schemas: public, wp_private, wp_audit (any that
-#               exist) → gzip → gpg symmetric AES-256. The plain dump is
-#               streamed through a pipe and never written to disk. Uploaded as a
-#               GitHub Actions artifact, kept 30 days.
+#               exist), plus the users: auth.users and auth.identities (a
+#               separate file, restored FIRST so the app's foreign keys to
+#               auth.users(id) resolve). Each → gzip → gpg symmetric AES-256;
+#               the plain dumps are streamed through pipes and never written
+#               to disk. Uploaded as one GitHub Actions artifact, kept 30 days.
 #   verify job  downloads that artifact exactly as stored, decrypts it, restores
-#               it into a throwaway PostgreSQL 17 service container, and checks
-#               every table's row count (and the number of functions, policies,
-#               triggers, indexes, constraints) against the live DB at backup
+#               it (users first) into a throwaway PostgreSQL 17 service
+#               container, requires zero orphaned user ids, and checks every
+#               table's row count (app + auth.users + auth.identities) and the
+#               number of functions, policies, triggers, indexes, constraints
+#               plus a fingerprint of every grant against the live DB at backup
 #               time. The run fails if anything doesn't match — a backup that
 #               doesn't restore is worthless.
 #
-# NOT included: the Supabase-managed schemas — auth (auth.users, identities,
-# sessions), storage, realtime, extensions. Ten app tables reference
-# auth.users(id), so restoring into a NEW Supabase project also needs the users
-# (see scripts/db-backup/README.md, "Users / auth"). The verify job stands in
-# placeholder user ids so it can prove the app data itself restores.
+# NOT included: the rest of Supabase's own schemas — other auth tables
+# (sessions, refresh tokens, MFA: everyone simply signs in again after a
+# rebuild), storage, realtime, extensions.
 #
 # Secrets (repo → Settings → Secrets and variables → Actions):
 #   SUPABASE_DB_URL       SESSION-mode pooler connection string (port 5432,
@@ -32,8 +34,9 @@ name: Database backup
 #                         back, and without it the backups can't be decrypted.
 #
 # This repo is PUBLIC: anyone signed in to GitHub can download its artifacts
-# and read its logs. The artifact is encrypted, and the logs print only sizes
-# and totals — never row counts per table or any data.
+# and read its logs. The artifact is encrypted (it holds password hashes and
+# emails), and the logs print only sizes and totals — never row counts per
+# table, user counts, or any data.
 #
 # Restore runbook: scripts/db-backup/README.md
 

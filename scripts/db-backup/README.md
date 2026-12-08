@@ -6,18 +6,19 @@ makes our own every night and keeps them on GitHub, off Supabase.
 | | |
 |---|---|
 | **When** | Daily at 19:17 UTC (03:17 Singapore). It can also be run on demand: Actions → *Database backup* → *Run workflow*. |
-| **What** | The app's own schemas: `public`, `wp_private`, `wp_audit`. This covers all tables, rows, functions, policies, triggers and grants. |
-| **Not included** | Schemas that Supabase manages: `auth` (users, logins, sessions), `storage`, `realtime`, `extensions`. See [Users / auth](#users--auth). |
+| **What** | The app's own schemas, `public`, `wp_private` and `wp_audit`: every table, row, function, policy, trigger and grant. Also **the users**: `auth.users` and `auth.identities` (emails, password hashes, Google sign-ins). |
+| **Not included** | Supabase's other `auth` tables (sessions, refresh tokens, MFA; after a rebuild everyone simply signs in again), plus `storage`, `realtime` and `extensions`. |
 | **Where** | A GitHub Actions artifact named `worship-plus-db-YYYY-MM-DD-HHMM`, kept for **30 days**. |
 | **Format** | `pg_dump -Fc` (PostgreSQL 17) → gzip → gpg symmetric encryption (AES-256). |
-| **Proof** | Every run's *verify* job downloads the artifact, decrypts it, restores it into an empty PostgreSQL 17, and checks every table's row count against the live database. A green run is a backup that has been shown to restore. |
+| **Proof** | Every run's *verify* job downloads the artifact and decrypts it. It restores the backup, users first, into an empty PostgreSQL 17. It requires zero orphaned user ids. It checks every table's row count, the object counts, and a fingerprint of every grant against the live database. A green run is a backup that has been shown to restore. |
 
-An artifact unzips to a folder holding three files:
+An artifact unzips to a folder holding four files:
 
 ```
-db.dump.gz.gpg   the encrypted database dump
-counts.tsv.gpg   encrypted row counts at backup time (used by the restore check)
-MANIFEST.txt     plain text: date, versions, schemas, sha256 checksums (no data)
+auth.dump.gz.gpg   encrypted users: auth.users + auth.identities   (restored FIRST)
+db.dump.gz.gpg     encrypted app schemas: public, wp_private, wp_audit
+counts.tsv.gpg     encrypted counts at backup time (used by the restore check)
+MANIFEST.txt       plain text: date, versions, schemas, sha256 checksums (no data)
 ```
 
 > **The passphrase is everything.** The backups can only be decrypted with the
@@ -25,8 +26,8 @@ MANIFEST.txt     plain text: date, versions, schemas, sha256 checksums (no data)
 > saved. Keep a copy in a password manager. Without it, every backup is useless.
 
 The repository is public, so anyone signed in to GitHub can download the
-artifacts. That's why the files are encrypted. Never upload or commit a
-decrypted dump anywhere.
+artifacts. That's why the files are encrypted: they contain emails and password
+hashes. Never upload or commit a decrypted dump anywhere.
 
 ---
 
@@ -35,7 +36,7 @@ decrypted dump anywhere.
 - **Docker.** The commands below use the official `postgres:17` image, which
   includes PostgreSQL 17 tools and gpg, so nothing else needs installing.
   Without Docker, you need PostgreSQL 17 client tools (`pg_restore` 17; an older
-  version can't read the dump), plus `gpg`, `gzip` and `awk`.
+  version can't read the dumps), plus `gpg`, `gzip`, `awk` and `perl`.
 - **The passphrase** from the password manager.
 - **This repository** checked out, for the scripts in `scripts/db-backup/`.
 
@@ -63,7 +64,7 @@ read -rs BACKUP_PASSPHRASE && export BACKUP_PASSPHRASE   # paste passphrase, Ent
 docker run -d --name wp-restore -e POSTGRES_PASSWORD=restore -p 5433:5432 postgres:17
 sleep 5
 
-# Decrypt + restore + verify counts (prints PASSED/FAILED at the end)
+# Decrypt + restore (users first) + verify (prints PASSED/FAILED at the end)
 docker run --rm --network host -v "$PWD":/repo -v ~/wp-restore:/data -w /repo \
   -e BACKUP_PASSPHRASE -e SHOW_COUNTS=1 postgres:17 \
   bash scripts/db-backup/restore.sh /data/backup \
@@ -74,8 +75,8 @@ On a Mac, replace `--network host` and `127.0.0.1` with
 `host.docker.internal`.
 
 `--plain-postgres` installs a small stand-in for Supabase's own objects (roles,
-`auth.uid()`, an `auth.users` table holding only the ids the data refers to),
-so the app schemas restore on plain Postgres.
+`auth.uid()`), then recreates `auth.users` and `auth.identities` from the
+backup.
 
 Then look around with `psql "postgresql://postgres:restore@127.0.0.1:5433/postgres"`.
 To put rows back into the live project, copy them out as SQL inserts and run
@@ -98,61 +99,66 @@ rm -f rows.sql
 ## 2b. Rebuild into a new Supabase project (the original is lost)
 
 1. **Create a new Supabase project on PostgreSQL 17**, in the same region if
-   possible. Copy its **Session pooler** connection string (see
-   [Connection string](#connection-string)).
-2. **Restore the users first.** The backup doesn't contain them; see
-   [Users / auth](#users--auth). The restore stops with a clear error if
-   referenced users are missing.
-3. **Restore the app schemas.** Same command as 2a, but point it at the new
-   project and **leave out `--plain-postgres`**:
+   possible.
+   - **Don't let anyone sign up yet.** The restore refuses a project whose
+     `auth.users` isn't empty, because sign-ups would clash with the restored
+     users.
+   - Copy its **Session pooler** connection string (see
+     [Connection string](#connection-string)).
+2. **Restore.** Use the same command as 2a, but point it at the new project and
+   **leave out `--plain-postgres`**:
    ```bash
    docker run --rm -v "$PWD":/repo -v ~/wp-restore:/data -w /repo \
      -e BACKUP_PASSPHRASE -e PGSSLMODE=require postgres:17 \
      bash scripts/db-backup/restore.sh /data/backup "<new session pooler URL>"
    ```
-4. **Recreate the trigger that lives in the `auth` schema** (not part of the
-   backup). Run this in the SQL editor:
-   ```sql
-   create trigger on_auth_user_created
-     after insert on auth.users
-     for each row execute function public.handle_new_user();
-   ```
-5. **Point everything at the new project:**
+   The script does everything in the right order, stopping at the first
+   problem:
+   1. **Users first.** It restores the rows of `auth.users` and
+      `auth.identities` into the project's own (empty) auth tables. Everyone
+      keeps their id, email, password and Google sign-in.
+   2. **App definitions and data**, from `public`, `wp_private` and `wp_audit`.
+   3. **Orphan check.** Every user id that app rows point at must exist. It
+      stops if even one is missing.
+   4. **App indexes and policies:** indexes, constraints (including the 10
+      foreign keys to `auth.users`), triggers, policies and grants.
+   5. **The `on_auth_user_created` trigger** on `auth.users`, which creates a
+      profile for each new sign-up.
+   6. **The check:** counts and the grant fingerprint must match the backup.
+
+   A new project grants `anon` on every new object by default. The script sets
+   those defaults aside during the restore so that permissions come back
+   exactly as they were on live, with the anon lockdown intact.
+3. **Point everything at the new project:**
    - Vercel env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
      and `SUPABASE_SERVICE_ROLE_KEY`, then redeploy;
    - the GitHub secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY` (keep-alive) and
      `SUPABASE_DB_URL` (this backup);
-   - Auth settings: Site URL, Redirect URLs, Google provider;
+   - Auth settings: Site URL, Redirect URLs, the Google provider (same Google
+     client id and secret);
    - leaked-password protection.
-6. Run **Database backup** by hand once and check that it goes green.
+4. Run **Database backup** by hand once and check that it goes green.
+
+Users are signed out by the move, since sessions aren't backed up. They sign
+in again with the same password or Google account and find all their data.
 
 ## Decrypting by hand (no scripts)
 
 ```bash
-gpg --decrypt backup/db.dump.gz.gpg | gunzip > db.dump      # asks for the passphrase
+gpg --decrypt backup/auth.dump.gz.gpg | gunzip > auth.dump  # asks for the passphrase
+gpg --decrypt backup/db.dump.gz.gpg   | gunzip > db.dump
 pg_restore --list db.dump | less                            # needs pg_restore 17
 ```
 
-`db.dump` is then **unencrypted user data**. Keep it off shared drives and
-delete it when you're done.
+To restore by hand, the order matters:
+1. `auth.dump` first, using `--data-only` on Supabase. Restore `auth.users`
+   before `auth.identities`.
+2. Then `db.dump`, leaving out its `CREATE SCHEMA public` line.
+3. Then the `TRIGGER` entries from `auth.dump`.
 
-## Users / auth
-
-`auth.users` (emails, password hashes, Google identities) belongs to Supabase
-and isn't in this backup. Ten app tables (`songs`, `folders`, `profiles`,
-`group_members`, …) point at `auth.users(id)`:
-
-- **Recovering rows into the live project (2a):** not a problem, because the
-  users are still there.
-- **Rebuilding after losing the project (2b):** the restored data belongs to
-  user ids that don't exist in the new project. Without the old `auth.users`
-  rows, people would have to sign up again and get new ids, and their songs,
-  setlists and teams would be orphaned.
-
-Covering 2b would mean also backing up `auth.users` and `auth.identities` as a
-data-only dump (another encrypted file in the same artifact), restored before
-the app schemas. That backup would contain password hashes, which is more
-sensitive, so it hasn't been enabled.
+`restore.sh` does exactly this. Both `.dump` files are **unencrypted user data,
+including password hashes**. Keep them off shared drives and delete them when
+you're done.
 
 ## Connection string
 
@@ -187,3 +193,10 @@ postgresql://postgres.<project-ref>:<db-password>@aws-0-<region>.pooler.supabase
 - **If Supabase moves the project to PostgreSQL 18,** the backup fails loudly,
   because it is pinned to `pg_dump` 17. Change `postgres:17` to `postgres:18` in
   the workflow and in the commands above.
+- **Realtime publication membership isn't in the backup.** The app doesn't use
+  Supabase Realtime. If it ever does, re-tick the tables under Database →
+  Publications after a rebuild.
+- **The users are dumped right after the app data.** Anyone who signs up in
+  between is still included. Someone deleted in that second would leave
+  orphaned rows, and the restore's orphan check would catch it. If that ever
+  happens, use the previous day's backup.

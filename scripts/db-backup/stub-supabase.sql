@@ -24,13 +24,8 @@ create schema if not exists auth;
 create extension if not exists pgcrypto    with schema extensions;
 create extension if not exists "uuid-ossp" with schema extensions;
 
--- auth.users: only what the app's foreign keys need. The restore script fills
--- it with placeholder rows for every user id the backup references.
-create table if not exists auth.users (
-  id         uuid primary key,
-  email      text,
-  created_at timestamptz default now()
-);
+-- auth.users / auth.identities are NOT created here: restore.sh recreates
+-- them from the backup's auth.dump.gz.gpg (real columns, real rows).
 
 create or replace function auth.uid() returns uuid language sql stable as
   $f$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $f$;
