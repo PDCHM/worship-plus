@@ -33,6 +33,12 @@ type Props = {
   onPlayLayoutChange?: (layout: "scroll" | "fit") => void;
   onTranspose: (key: string) => void;
   onCapoChange: (capo: number | null) => void;
+  // Personal view transpose (Performance mode / a song the user can't edit):
+  // the key / capo the viewer sees, when it's that layer the steppers drive.
+  // onResetView is passed only while the view differs from the song.
+  viewKey?: string;
+  viewCapo?: number | null;
+  onResetView?: () => void;
   onSettingsChange: (s: Settings) => void;
   onZoomChange: (offset: number) => void;
   // Column count (display preference, per orientation): Auto or a manual 1/2/3.
@@ -74,7 +80,7 @@ export default function QuickActionsPanel({
   chartFont, onChartFontChange,
   autoScrolling, scrollSpeed,
   readOnly = false, playLayout = "scroll", onPlayLayoutChange,
-  onTranspose, onCapoChange, onSettingsChange, onZoomChange,
+  onTranspose, onCapoChange, viewKey, viewCapo, onResetView, onSettingsChange, onZoomChange,
   columns, columnsShowing, columnsOrientation, allowThreeColumns = true, onColumnsChange,
   fitAuto, onFitAutoChange,
   onScrollSpeedChange, onToggleAutoScroll, onClose,
@@ -83,10 +89,11 @@ export default function QuickActionsPanel({
   onToggleMarkup, markupOn = false, markupDisabled = false,
 }: Props) {
   const [refsOpen, setRefsOpen] = useState(false);
-  const keyIndex = KEYS.indexOf(song.key);
+  const shownKey = viewKey ?? song.key;
+  const keyIndex = KEYS.indexOf(shownKey);
   const prevKey = KEYS[(keyIndex - 1 + KEYS.length) % KEYS.length];
   const nextKey = KEYS[(keyIndex + 1) % KEYS.length];
-  const capo = song.capo ?? 0;
+  const capo = (viewCapo !== undefined ? viewCapo : song.capo) ?? 0;
   const showChords = settings.showChords ?? true;
   // Fit mode = read-only performance view with the fit-to-screen layout chosen.
   // In it there's nothing to continuously scroll, so the auto-scroll control is
@@ -118,7 +125,7 @@ export default function QuickActionsPanel({
               <StepBtn onClick={() => onTranspose(prevKey)} label="Previous key">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="15 18 9 12 15 6"/></svg>
               </StepBtn>
-              <span className="w-7 text-center font-bold text-sm text-[#6350ef] dark:text-[#b3a3ff]">{song.key}</span>
+              <span className="w-7 text-center font-bold text-sm text-[#6350ef] dark:text-[#b3a3ff]">{shownKey}</span>
               <StepBtn onClick={() => onTranspose(nextKey)} label="Next key">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="9 18 15 12 9 6"/></svg>
               </StepBtn>
@@ -141,8 +148,17 @@ export default function QuickActionsPanel({
           </div>
           {/* Live play-key readout — updates instantly as the capo steps. */}
           <div className="text-right text-[11px] font-medium text-slate-500 dark:text-slate-500">
-            {capo === 0 ? "Capo 0 · No capo" : `Capo ${capo} · Play ${playKey(song.key, capo)}`}
+            {capo === 0 ? "Capo 0 · No capo" : `Capo ${capo} · Play ${playKey(shownKey, capo)}`}
           </div>
+          {onResetView && (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Your view only · song is in {song.key}</span>
+              <button type="button" onClick={onResetView} data-view-tx-reset
+                className="h-7 px-2.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60 transition-colors whitespace-nowrap">
+                Reset to song key
+              </button>
+            </div>
+          )}
         </div>
         {onOpenTempo && (
           <QARow label="Tempo & metronome">

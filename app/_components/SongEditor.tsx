@@ -1322,6 +1322,37 @@ function trackPageSwipe(down: PointerEvent, onTurn: (forward: boolean) => void, 
   return { cleanup, onTouchMove };
 }
 
+// ── Personal view transpose ─────────────────────────────────────────────────
+// In Performance mode (everyone) and in the read view of a song the user can't
+// edit, Key ± / Capo ± are a PERSONAL display layer: the chart shows the chords
+// in the viewer's key / capo, but the song itself is never touched — no unsaved
+// flag, no "Unsaved changes" prompt, nothing to save into someone else's shared
+// song. Remembered per user, per song, on this device (localStorage). Only edit
+// mode changes the song's real key / capo. Print / export use the real song.
+type ViewTx = { key?: string; capo?: number | null };
+const viewTxStorageKey = (userId: string, songId: string) => `wp-view-tx-v1:${userId}:${songId}`;
+function readViewTx(storageKey: string): ViewTx {
+  if (typeof window === "undefined") return {};
+  try {
+    const v = JSON.parse(localStorage.getItem(storageKey) || "null") as { key?: unknown; capo?: unknown } | null;
+    const out: ViewTx = {};
+    if (v && typeof v === "object") {
+      if (typeof v.key === "string" && (KEYS as readonly string[]).includes(v.key)) out.key = v.key;
+      if (v.capo === null || (typeof v.capo === "number" && Number.isInteger(v.capo) && v.capo >= 0 && v.capo <= 11)) out.capo = v.capo as number | null;
+    }
+    return out;
+  } catch { return {}; }
+}
+// A stored (sounding, song-key) chord as the viewer sees it: transposed from the
+// song's key to the view key, then shifted down by the view capo. With no view
+// transpose this is exactly capoChord(raw, songKey, capo) as before.
+function viewChordOf(raw: string, songKey: string, viewKey: string, capo: number | null): string {
+  const a = noteToIndex(songKey), b = noteToIndex(viewKey);
+  const delta = a === -1 || b === -1 ? 0 : b - a;
+  const t = delta ? transposeChord(raw, delta, PREFER_FLAT_KEYS.has(viewKey)) : raw;
+  return capoChord(t, viewKey, capo);
+}
+
 export default function SongEditor({
   song,
   onChange,
@@ -1468,6 +1499,32 @@ export default function SongEditor({
   // Stage Lock: false = locked (read-only). Reset to locked on every entry /
   // exit (and on a cross-song remount, via this initial value).
   const [presentUnlocked, setPresentUnlocked] = useState(false);
+  // Personal view transpose (see viewChordOf). viewOn: Performance mode for
+  // everyone, or any view of a song this user can't edit.
+  const viewOn = presenting || !canEdit;
+  const viewTxKey = viewTxStorageKey(currentUserId, song.id);
+  const [viewTxState, setViewTxState] = useState<{ k: string; tx: ViewTx }>(() => ({ k: viewTxKey, tx: readViewTx(viewTxKey) }));
+  const viewTx = viewTxState.k === viewTxKey ? viewTxState.tx : readViewTx(viewTxKey);
+  const songCapo = song.capo ?? null;
+  const effKey = viewOn && viewTx.key ? viewTx.key : song.key;
+  const effCapo = viewOn && viewTx.capo !== undefined ? viewTx.capo : songCapo;
+  const viewTxChanged = viewOn && (effKey !== song.key || effCapo !== songCapo);
+  const writeViewTx = (tx: ViewTx) => {
+    try {
+      if (tx.key === undefined && tx.capo === undefined) localStorage.removeItem(viewTxKey);
+      else localStorage.setItem(viewTxKey, JSON.stringify(tx));
+    } catch {}
+    setViewTxState({ k: viewTxKey, tx });
+  };
+  const setViewTx = (patch: ViewTx) => {
+    const next: ViewTx = { ...viewTx, ...patch };
+    // Matching the song's own value = no personal override (so it follows the
+    // song if its real key / capo is changed later).
+    if (next.key === song.key) delete next.key;
+    if (next.capo !== undefined && next.capo === songCapo) delete next.capo;
+    writeViewTx(next);
+  };
+  const resetViewTx = () => writeViewTx({});
   // Live mirror of `presenting`, read inside the auto-scroll rAF so the tick can
   // never act on a stale value — the loop must always target the container
   // that's active RIGHT NOW, not the one active when the effect closure was made.
@@ -1708,10 +1765,10 @@ export default function SongEditor({
   const diagramSymbols = useMemo(
     () => uniqueChordSymbols(
       song.sections.flatMap((sec) =>
-        sec.lines.flatMap((ln) => ln.chords.map((ch) => capoChord(ch.chord, song.key, song.capo))),
+        sec.lines.flatMap((ln) => ln.chords.map((ch) => viewChordOf(ch.chord, song.key, effKey, effCapo))),
       ),
     ),
-    [song.sections, song.key, song.capo],
+    [song.sections, song.key, effKey, effCapo],
   );
   const diagramInstrument: DiagramInstrument = prefs.chordDiagramInstrument ?? "guitar";
   const setDiagramInstrument = (i: DiagramInstrument) => {
@@ -1862,7 +1919,7 @@ export default function SongEditor({
           </button>
   );
 
-  const hasCapo = (song.capo ?? 0) > 0;
+  const hasCapo = (effCapo ?? 0) > 0;
   // The song's owner (or a brand-new, not-yet-owned song).
   const isSongOwner = !song.userId || song.userId === currentUserId;
   // Artist editing: armed by a first tap, opened by a second (see the Key line).
@@ -1902,14 +1959,15 @@ export default function SongEditor({
                   />
   );
   const renderCapoPicker = () => (
-              <RollerPopover title={<>Capo{hasCapo ? ` · Play ${playKey(song.key, song.capo)}` : ""}</>}>
-                {/* Rolling wheel → the centred fret is applied via the EXISTING
-                    reshape path: handleCapoChange → update() → song.capo, read back
-                    by the pill (playKey) and the chart (capoChord/displayChord). */}
+              <RollerPopover title={<>Capo{hasCapo ? ` · Play ${playKey(effKey, effCapo)}` : ""}</>}>
+                {/* Rolling wheel → capoChange: the personal view capo (Performance
+                    mode / a song the user can't edit) or, in edit mode, the song's
+                    own capo (handleCapoChange). Read back by the pill (playKey) and
+                    the chart (displayChord). */}
                 <WheelPicker
                   values={CAPO_VALUES}
-                  value={song.capo ?? 0}
-                  onChange={(f) => handleCapoChange(f === 0 ? null : f)}
+                  value={effCapo ?? 0}
+                  onChange={(f) => capoChange(f === 0 ? null : f)}
                   ariaLabel="Capo fret"
                   size="sm"
                   width={64}
@@ -1920,15 +1978,25 @@ export default function SongEditor({
   const renderKeyPicker = () => (
               <RollerPopover title="Key">
                 {/* Any of the 12 keys — the same transpose as the − / + steppers. */}
-                <WheelPicker values={KEYS} value={song.key} onChange={(k) => handleTranspose(k)} ariaLabel="Key" size="sm" width={64} />
+                <WheelPicker values={KEYS} value={effKey} onChange={(k) => keyChange(k)} ariaLabel="Key" size="sm" width={64} />
+                {viewTxChanged && (
+                  <button type="button" onClick={resetViewTx} data-view-tx-reset
+                    className="mt-1.5 w-full h-7 rounded-md text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-[#6350ef] dark:text-[#b3a3ff] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/60">
+                    Reset to song key ({song.key})
+                  </button>
+                )}
               </RollerPopover>
   );
   // − / + : one semitone (transpose live) and one fret (0–11). The capo stays
   // put when the key moves; the chart shows Key − Capo shapes as before.
-  const stepKey = (d: 1 | -1) => handleTranspose(KEYS[(KEYS.indexOf(song.key) + d + KEYS.length) % KEYS.length]);
+  // In the personal view (Performance mode / a song the user can't edit) these
+  // only change what THIS viewer sees; in edit mode they rewrite the song.
+  const keyChange = (k: string) => { if (viewOn) setViewTx({ key: k }); else handleTranspose(k); };
+  const capoChange = (v: number | null) => { if (viewOn) setViewTx({ capo: v }); else handleCapoChange(v); };
+  const stepKey = (d: 1 | -1) => keyChange(KEYS[(KEYS.indexOf(effKey) + d + KEYS.length) % KEYS.length]);
   const stepCapo = (d: 1 | -1) => {
-    const n = Math.max(0, Math.min(CAPO_VALUES[CAPO_VALUES.length - 1], (song.capo ?? 0) + d));
-    handleCapoChange(n === 0 ? null : n);
+    const n = Math.max(0, Math.min(CAPO_VALUES[CAPO_VALUES.length - 1], (effCapo ?? 0) + d));
+    capoChange(n === 0 ? null : n);
   };
   const openPicker = (which: "key" | "capo" | "tempo") => {
     setKeyPickerOpen((o) => which === "key" ? !o : false);
@@ -3304,9 +3372,15 @@ export default function SongEditor({
   // its play shape; soundingChord is the inverse — it turns a chord the user
   // typed in play (capo) spelling back into the stored sounding chord, so edits
   // never change the actual key. Both are no-ops when there's no capo.
-  const displayChord = (raw: string) => capoChord(raw, song.key, song.capo);
-  const soundingChord = (played: string) =>
-    song.capo ? transposeChord(played, song.capo, PREFER_FLAT_KEYS.has(song.key)) : played;
+  // Both also honour the personal view transpose (viewChordOf), so a chord
+  // edited on an unlocked stage while viewing another key is stored correctly.
+  const displayChord = (raw: string) => viewChordOf(raw, song.key, effKey, effCapo);
+  const soundingChord = (played: string) => {
+    let s = effCapo ? transposeChord(played, effCapo, PREFER_FLAT_KEYS.has(effKey)) : played;
+    const a = noteToIndex(song.key), b = noteToIndex(effKey);
+    if (a !== -1 && b !== -1 && a !== b) s = transposeChord(s, a - b, PREFER_FLAT_KEYS.has(song.key));
+    return s;
+  };
 
   // Canonical chord order on a line: by word, then sub-word offset, then pos.
   const sortChords = (chords: Chord[]): Chord[] =>
@@ -4377,14 +4451,14 @@ export default function SongEditor({
               </span>
               {presentFold >= 3 && <span data-pw-break aria-hidden="true" className="basis-full h-0 order-[10]" />}
               <div className={"flex items-center gap-1.5 shrink-0" + (presentFold >= 3 ? " order-[11]" : "")} data-present-keycapo>
-                <Stepper compact label="Key" valueText={song.key} value={<span data-present-key aria-live="polite">{song.key}</span>}
+                <Stepper compact label="Key" valueText={effKey} value={<span data-present-key aria-live="polite">{effKey}</span>}
                   decLabel="Previous key" incLabel="Next key" onDec={() => stepKey(-1)} onInc={() => stepKey(1)}
                   open={keyPickerOpen} onOpen={() => openPicker("key")}>
                   {keyPickerOpen && renderKeyPicker()}
                 </Stepper>
-                <Stepper compact label="Capo" valueText={String(song.capo ?? 0)} value={<span data-present-capo>Capo {song.capo ?? 0}</span>}
+                <Stepper compact label="Capo" valueText={String(effCapo ?? 0)} value={<span data-present-capo>Capo {effCapo ?? 0}</span>}
                   decLabel="Capo down" incLabel="Capo up" onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
-                  decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
+                  decDisabled={(effCapo ?? 0) <= 0} incDisabled={(effCapo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
                   open={capoPickerOpen} onOpen={() => openPicker("capo")}>
                   {capoPickerOpen && presenting && renderCapoPicker()}
                 </Stepper>
@@ -4830,7 +4904,7 @@ export default function SongEditor({
           <span className={"flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-1.5" + (hasCapo ? " max-sm:items-start" : "")} data-keycapo>
           <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-sm:h-8" : "")}>
             <span>Key</span>
-            <Stepper label="Key" value={song.key} decLabel="Previous key" incLabel="Next key"
+            <Stepper label="Key" value={effKey} decLabel="Previous key" incLabel="Next key"
               onDec={() => stepKey(-1)} onInc={() => stepKey(1)} open={keyPickerOpen} onOpen={() => openPicker("key")}>
               {keyPickerOpen && !presenting && renderKeyPicker()}
             </Stepper>
@@ -4839,15 +4913,15 @@ export default function SongEditor({
           <span className={"flex items-center gap-1 sm:gap-1.5" + (hasCapo ? " max-sm:items-start" : "")}>
             <span className={hasCapo ? "max-sm:h-8 max-sm:flex max-sm:items-center" : undefined}>Capo</span>
             <span className={"flex items-center gap-1.5" + (hasCapo ? " max-sm:flex-col max-sm:gap-0.5" : "")}>
-            <Stepper label="Capo" value={String(song.capo ?? 0)} decLabel="Capo down" incLabel="Capo up"
+            <Stepper label="Capo" value={String(effCapo ?? 0)} decLabel="Capo down" incLabel="Capo up"
               onDec={() => stepCapo(-1)} onInc={() => stepCapo(1)}
-              decDisabled={(song.capo ?? 0) <= 0} incDisabled={(song.capo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
+              decDisabled={(effCapo ?? 0) <= 0} incDisabled={(effCapo ?? 0) >= CAPO_VALUES[CAPO_VALUES.length - 1]}
               open={capoPickerOpen} onOpen={() => openPicker("capo")}>
               {capoPickerOpen && !presenting && renderCapoPicker()}
             </Stepper>
             {hasCapo && (
               <span data-play-key title="Capo shifts the displayed chord shapes down; the sounding key is unchanged."
-                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-sm:text-[11px] max-sm:leading-none">Play {playKey(song.key, song.capo)}</span>
+                className="text-xs font-medium whitespace-nowrap text-[#6350ef] dark:text-[#c9bdfb] max-sm:text-[11px] max-sm:leading-none">Play {playKey(effKey, effCapo)}</span>
             )}
             </span>
           </span>
@@ -5107,7 +5181,7 @@ export default function SongEditor({
               onDone={() => setMarkupMode(false)}
               songId={song.id}
               userId={currentUserId}
-              reprojectKey={`${zoomOffset}|${Math.round(fitFont)}|${playLayout}|${viewMode}|${fitColumns}|${effColumnView}|${song.key}|${song.capo ?? "-"}`}
+              reprojectKey={`${zoomOffset}|${Math.round(fitFont)}|${playLayout}|${viewMode}|${fitColumns}|${effColumnView}|${effKey}|${effCapo ?? "-"}`}
             />
           )}
           {columnBlocks.map((block) => {
@@ -6104,8 +6178,11 @@ export default function SongEditor({
           readOnly={readOnly}
           playLayout={playLayout}
           onPlayLayoutChange={changePlayLayout}
-          onTranspose={handleTranspose}
-          onCapoChange={handleCapoChange}
+          onTranspose={keyChange}
+          onCapoChange={capoChange}
+          viewKey={viewOn ? effKey : undefined}
+          viewCapo={viewOn ? effCapo : undefined}
+          onResetView={viewTxChanged ? resetViewTx : undefined}
           onSettingsChange={onSettingsChange}
           // Fit: the ⚙ stepper drives the same minimum as A−/A+ (Auto-fit stays
           // on); Reset → 0 steps. Scroll: absolute offset as before.
