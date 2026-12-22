@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { backdropDismiss } from "@/lib/backdropDismiss";
-import { KOFI_URL, PAYNOW_QR_SRC } from "@/lib/support";
+import { KOFI_ENABLED, KOFI_URL, PAYNOW_QR_SRC } from "@/lib/support";
 
 /* "Support Worship+" — an optional Ko-fi tip jar, opened from the top-bar coffee
    icon (and the Settings card). Purely informational: no gating, no tracking,
@@ -84,17 +84,20 @@ export default function SupportModal({ onClose }: { onClose: () => void }) {
           </section>
         )}
 
-        {payNow && (
+        {payNow && KOFI_ENABLED && (
           <div className="my-4 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400" aria-hidden="true">
             <span className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />or<span className="flex-1 h-px bg-slate-200 dark:bg-slate-700" />
           </div>
         )}
 
-        {/* Ko-fi. Secondary (outlined) when PayNow is shown; otherwise the solid
-            primary purple #735fee (white text 4.56:1). Deliberately NOT a
-            Tailwind bg-gradient-*: those compile to an "in oklab" gradient, and
-            where a browser dropped it the button had no background at all. */}
-        {payNow ? (
+        {/* Ko-fi (only when KOFI_ENABLED; otherwise PayNow is the only way to
+            give, and with no QR there is no payment button at all — just the
+            thank-you text and "Maybe later"). Secondary (outlined) when PayNow
+            is shown; otherwise the solid primary purple #735fee (white text
+            4.56:1). Deliberately NOT a Tailwind bg-gradient-*: those compile to
+            an "in oklab" gradient, and where a browser dropped it the button had
+            no background at all. */}
+        {!KOFI_ENABLED ? null : payNow ? (
           <a href={KOFI_URL} target="_blank" rel="noopener noreferrer"
             className="flex w-full min-h-12 py-2 flex-col items-center justify-center rounded-xl bg-white dark:bg-slate-900 ring-1 ring-inset ring-[#c9bdfb] dark:ring-[#3a3358] hover:bg-[#f3f0ff] dark:hover:bg-[#2a2440]/50 text-[#6350ef] dark:text-[#b3a3ff] transition-colors">
             <span className="text-base font-semibold">☕ Buy me a coffee</span>
