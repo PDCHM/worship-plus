@@ -131,6 +131,18 @@ function fitScreenArea(): { top: number; bottom: number } {
 // song's own header/toolbars take most of a phone screen. Tablets keep the
 // "natural" page below the song header, exactly as before.
 const FIT_PHONE_MAX_SIDE = 600;
+// Edit/read landing mode. Touch devices (same test the old default used) are
+// presenter-first: songs always open read-only and the edit toggle is per-song
+// only, so it is never saved. Desktop saves the choice in "wp-edit-mode-v1".
+const isTouchDevice = () => typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0;
+const persistEditMode = (on: boolean) => {
+  if (isTouchDevice()) return;
+  try { localStorage.setItem("wp-edit-mode-v1", String(on)); } catch {}
+};
+// No lyric text and no chords on any line (a new blank song is one section
+// holding one empty line).
+const songHasNoContent = (s: Song) =>
+  s.sections.every((sec) => sec.lines.every((ln) => !ln.lyric.trim() && ln.chords.length === 0));
 // v2: A−/A+ used to switch Auto-fit OFF device-wide (and it stayed off for
 // every song). They now move the Fit minimum instead, so the stale v1 "false"
 // left by that trap is ignored — Auto-fit is on again unless turned off in ⚙.
@@ -1633,17 +1645,25 @@ export default function SongEditor({
   const [regeneratingSectionId, setRegeneratingSectionId] = useState<string | null>(null);
 
   useEffect(() => {
-    const touch = typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0;
-    // Honor a saved edit/read preference on any device. With no saved value,
-    // tablets default to read (performance) mode and desktop to edit mode.
-    try {
-      const saved = localStorage.getItem("wp-edit-mode-v1");
-      setEditMode(saved === "true" || saved === "false" ? saved === "true" : !touch);
-    } catch {
-      setEditMode(!touch);
+    // Touch (presenter-first): every song opens in the read/presenter view,
+    // whatever was chosen before — except a song with no content yet (a new
+    // blank song), which opens editable. The editor is keyed by song id, so
+    // this runs again for each song opened; edit never becomes the default.
+    if (isTouchDevice()) {
+      setEditMode(songHasNoContent(song));
+    } else {
+      // Desktop: honor the saved edit/read preference; default to edit.
+      try {
+        const saved = localStorage.getItem("wp-edit-mode-v1");
+        setEditMode(saved === "true" || saved === "false" ? saved === "true" : true);
+      } catch {
+        setEditMode(true);
+      }
     }
     // Mode is now resolved — let the show-once tips pick the right one for it.
     setTipsReady(true);
+    // Mount-only: the landing mode is decided once per opened song.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist on toggle (not via an effect) so the initial editMode value can't
@@ -1651,7 +1671,7 @@ export default function SongEditor({
   const toggleEditMode = () => {
     setEditMode((m) => {
       const next = !m;
-      try { localStorage.setItem("wp-edit-mode-v1", String(next)); } catch {}
+      persistEditMode(next);
       return next;
     });
   };
@@ -1937,7 +1957,7 @@ export default function SongEditor({
   const canTapToEdit = canEdit && !presenting && !editMode;
   const editHeaderField = (field: "title" | "artist") => {
     setEditMode(true);
-    try { localStorage.setItem("wp-edit-mode-v1", "true"); } catch {}
+    persistEditMode(true);
     if (field === "title") setEditingTitle(true);
     else { setArtistArmed(false); setEditingArtist(true); }
   };
@@ -3826,7 +3846,7 @@ export default function SongEditor({
     if (!canEdit) return;
     if (!editMode && !presenting) {
       setEditMode(true);
-      try { localStorage.setItem("wp-edit-mode-v1", "true"); } catch {}
+      persistEditMode(true);
     }
     setContextMenu(null);
     setAddingChord(null);
