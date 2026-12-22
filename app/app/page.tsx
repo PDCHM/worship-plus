@@ -2475,9 +2475,13 @@ export default function Home() {
     setSongs(prev => [copy, ...prev]);
     lastSavedRef.current.set(copy.id, copy);
     hydratedIdsRef.current.add(copy.id);
+    // New song → the editor opens it editable on touch (SongEditor isNewSong).
+    // Cleared once the save lands; kept (as an unsaved draft) if it fails.
+    newSongIdsRef.current.add(copy.id);
     // Open the copy immediately so the user lands on it regardless of save speed.
     setView({ kind: "editor", songId: copy.id });
     const result = await saveSongToDb(supabase, copy, user.id);
+    if (result.ok) newSongIdsRef.current.delete(copy.id);
     if (!result.ok) {
       newSongIdsRef.current.add(copy.id);
       setDirtyIds(prev => new Set(prev).add(copy.id));
@@ -2508,12 +2512,16 @@ export default function Home() {
     setSongs((prev) => [copy, ...prev]);
     lastSavedRef.current.set(copy.id, copy);
     hydratedIdsRef.current.add(copy.id);
+    // New song → the editor opens it editable on touch (SongEditor isNewSong).
+    // Cleared once the save lands; kept (as an unsaved draft) if it fails.
+    newSongIdsRef.current.add(copy.id);
     // Switch view IMMEDIATELY (before the DB round trip): to the pending
     // destination when invoked from the unsaved-changes prompt, otherwise open
     // the copy itself. setView (not navigateTo) so the dirty original doesn't
     // re-trigger the unsaved prompt.
     setView(afterView ?? { kind: "editor", songId: copy.id });
     const result = await saveSongToDb(supabase, copy, user.id);
+    if (result.ok) newSongIdsRef.current.delete(copy.id);
     if (!result.ok) {
       // Keep the copy open as an unsaved draft so the user can retry Save —
       // don't yank them back to the original.
@@ -2669,6 +2677,9 @@ export default function Home() {
     if (user && !song.userId) song = { ...song, userId: user.id };
     setSongs((prev) => [song, ...prev]);
     hydratedIdsRef.current.add(song.id);
+    // New song → the editor opens it editable on touch (see SongEditor
+    // isNewSong). Cleared once the save below lands, as saveSong does.
+    newSongIdsRef.current.add(song.id);
     // AI Chords flow: mark this song so the editor auto-opens Generate Chords.
     if (aiIntent) setAiGenerateSongId(song.id);
     navigateTo({ kind: "editor", songId: song.id, ...folderOrigin(addTargetFolderId) });
@@ -2681,6 +2692,7 @@ export default function Home() {
     if (user) {
       void (async () => {
         const r = await saveSongToDb(supabase, song, user.id);
+        if (r.ok) newSongIdsRef.current.delete(song.id);
         if (r.ok) await linkSongsToTarget(target, [song.id]);
       })();
     }
@@ -3688,6 +3700,11 @@ export default function Home() {
   }, [groupMembers, user, profile]);
 
   const activeSong = view.kind === "editor" ? songs.find((s) => s.id === view.songId) : null;
+  // Brand-new (not yet user-saved) song → SongEditor opens it editable on
+  // touch. Read during render on purpose: SongEditor only uses it once, at
+  // mount, and every create path adds the id before it navigates.
+  // eslint-disable-next-line react-hooks/refs
+  const activeIsNewSong = activeSong ? newSongIdsRef.current.has(activeSong.id) : false;
 
   const setlistNav = (() => {
     if (view.kind !== "editor" || !view.setlistId) return null;
@@ -3985,6 +4002,7 @@ export default function Home() {
             <SongEditor
               key={presentActive && presentKeyRef.current ? presentKeyRef.current : activeSong.id}
               song={activeSong}
+              isNewSong={activeIsNewSong}
               onChange={upsertSong}
               settings={settings}
               onSettingsChange={setSettings}

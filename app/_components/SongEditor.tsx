@@ -139,10 +139,6 @@ const persistEditMode = (on: boolean) => {
   if (isTouchDevice()) return;
   try { localStorage.setItem("wp-edit-mode-v1", String(on)); } catch {}
 };
-// No lyric text and no chords on any line (a new blank song is one section
-// holding one empty line).
-const songHasNoContent = (s: Song) =>
-  s.sections.every((sec) => sec.lines.every((ln) => !ln.lyric.trim() && ln.chords.length === 0));
 // v2: A−/A+ used to switch Auto-fit OFF device-wide (and it stayed off for
 // every song). They now move the Fit minimum instead, so the stale v1 "false"
 // left by that trap is ignored — Auto-fit is on again unless turned off in ⚙.
@@ -274,6 +270,9 @@ export type PrivateVersionAction = "make" | "share" | "library" | "discard";
 
 type Props = {
   song: Song;
+  // Brand-new song (not yet saved by the user) — on touch it opens editable;
+  // every other song opens in the read/presenter view.
+  isNewSong?: boolean;
   onChange: (song: Song) => void;
   settings: Settings;
   onSettingsChange: (s: Settings) => void;
@@ -1367,6 +1366,7 @@ function viewChordOf(raw: string, songKey: string, viewKey: string, capo: number
 
 export default function SongEditor({
   song,
+  isNewSong,
   onChange,
   settings,
   onSettingsChange,
@@ -1646,11 +1646,14 @@ export default function SongEditor({
 
   useEffect(() => {
     // Touch (presenter-first): every song opens in the read/presenter view,
-    // whatever was chosen before — except a song with no content yet (a new
-    // blank song), which opens editable. The editor is keyed by song id, so
-    // this runs again for each song opened; edit never becomes the default.
+    // whatever was chosen before — except a brand-new song (isNewSong: Build
+    // New, photo import, duplicate, paste, AI-create), which opens editable.
+    // Decided from that explicit signal, not from the song looking empty: an
+    // existing song's content can arrive after mount. The editor is keyed by
+    // song id, so this runs again for each song opened; edit never becomes
+    // the default.
     if (isTouchDevice()) {
-      setEditMode(songHasNoContent(song));
+      setEditMode(!!isNewSong);
     } else {
       // Desktop: honor the saved edit/read preference; default to edit.
       try {
