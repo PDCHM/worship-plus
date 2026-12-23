@@ -4536,7 +4536,7 @@ function TopNav({
 
 
   return (
-    <header data-app-header className="border-b border-slate-200 dark:border-slate-800 backdrop-blur-md bg-white/80 dark:bg-slate-950/80 sticky top-0 z-30 print:hidden pt-[env(safe-area-inset-top,0px)]">
+    <header data-app-header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 sticky top-0 z-30 print:hidden pt-[env(safe-area-inset-top,0px)]">
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           {/* ☰ — one toggle at every width. Below lg (phone / portrait tablet)
