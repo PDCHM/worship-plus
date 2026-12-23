@@ -1850,7 +1850,8 @@ export default function SongEditor({
   //   0  everything full, one line
   //   (1  retired: ✎ Markup / draw used to fold into ⚙ — it is now always shown)
   //   2  Columns + Scroll/Fit become compact chips (each opens its full picker)
-  //   3  Key · Capo (+ the chips + ✎ Markup / draw) wrap to a second line
+  //   3  Key · Capo (+ the chips + ✎ Markup / draw) wrap to a second line;
+  //      if ✎ doesn't fit there, it stays on line 1 before ⚙ (presentMarkupUp)
   // Back, title, Key/Capo, #, ✎, ⚙ and Lock are always shown. Presentation only:
   // every control keeps its exact behaviour. Widths of pieces that are folded
   // away are remembered from when they were last on screen, so the decision
@@ -1858,6 +1859,9 @@ export default function SongEditor({
   const presentControlsRef = useRef<HTMLDivElement>(null);
   const [presentFold, setPresentFold] = useState<0 | 1 | 2 | 3>(0);
   const [presentPick, setPresentPick] = useState<null | "columns" | "layout">(null);
+  // Fold 3 on the narrowest phones (≈360px): line 2 (Key · Capo + chips) has
+  // no room left for ✎ Markup / draw, so it moves up to line 1, just before ⚙.
+  const [presentMarkupUp, setPresentMarkupUp] = useState(false);
   const presentWidths = useRef<{ markup: number; compact: number; full: Record<string, number> }>({ markup: 34, compact: 0, full: {} });
   const measurePresentBar = useCallback(() => {
     const row = presentControlsRef.current;
@@ -1880,6 +1884,10 @@ export default function SongEditor({
     const next = fixed + full <= avail ? 0 : fixed + compact <= avail ? 2 : 3;
     setPresentFold((f) => (f === next ? f : next));
     if (next < 2) setPresentPick(null);
+    // Line 2 at fold 3 = Key · Capo, the chips and ✎ (8px gaps). Too wide →
+    // ✎ stays on line 1 instead (two lines either way).
+    const up = next >= 3 && w("[data-present-keycapo]") + compact + (c.markup - 6) + 16 > avail;
+    setPresentMarkupUp((u) => (u === up ? u : up));
   }, []);
   useLayoutEffect(() => {
     const row = presentControlsRef.current;
@@ -4560,13 +4568,15 @@ export default function SongEditor({
               {/* Markup / draw — ALWAYS shown, right after the Fit/Scroll toggle
                   (never folds into ⚙). Same toggle as the normal toolbar's ✎:
                   pen by default, highlighter in the markup tools. When Key ·
-                  Capo wrap (fold 3) it follows the Scroll chip on line 2. */}
+                  Capo wrap (fold 3) it follows the Scroll chip on line 2 — or,
+                  if line 2 is too tight (≈360px phones), stays on line 1 just
+                  before ⚙ (presentMarkupUp). */}
               <button type="button" onClick={toggleMarkup} data-pw="markup"
                 disabled={!online && !markupMode}
                 title={!online && !markupMode ? "Markup / draw needs a connection" : markupMode ? "Exit Markup / draw" : "Markup / draw"}
                 aria-pressed={markupMode}
                 aria-label="Markup / draw"
-                className={"w-7 h-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-40 " + (presentFold >= 3 ? "order-[13] " : "") + (markupMode
+                className={"w-7 h-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-40 " + (presentFold >= 3 && !presentMarkupUp ? "order-[13] " : "") + (markupMode
                   ? SELECTED
                   : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60")}>
                 <HighlighterIcon />
