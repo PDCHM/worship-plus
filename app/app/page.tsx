@@ -2667,7 +2667,31 @@ export default function Home() {
   // opts.folderId: opened from a folder's song list → Back returns to that
   // folder (returnTo, same as the "+ Add Songs" flows; falls back to All Songs
   // if the folder is gone). Setlist opens are unchanged.
-  const openSong = (id: string, opts?: { setlistId?: string; folderId?: string }) => { markSongOpened(id); navigateTo({ kind: "editor", songId: id, setlistId: opts?.setlistId, fromTeamId: teamOriginFor(opts?.setlistId), ...(opts?.folderId && !opts?.setlistId ? folderOrigin(opts.folderId) : {}) }); };
+  const openSong = (id: string, opts?: { setlistId?: string; folderId?: string }) => { markSongOpened(id); navigateTo(songOpenView(id, opts)); };
+  const songOpenView = (id: string, opts?: { setlistId?: string; folderId?: string }): Extract<View, { kind: "editor" }> =>
+    ({ kind: "editor", songId: id, setlistId: opts?.setlistId, fromTeamId: teamOriginFor(opts?.setlistId), ...(opts?.folderId && !opts?.setlistId ? folderOrigin(opts.folderId) : {}) });
+
+  // Touch: a song TAPPED open (library, folder/setlist list, team, search) lands
+  // straight in the full-screen Performance view — the same state the ▶ button
+  // sets — once per open. Mirrors handlePresentChange(true): the editor key is
+  // pinned to the opened slot, and a setlist slot with "Play my version" ticked
+  // opens my version. The editor mounts already presenting (initialPresenting),
+  // exactly like crossing to the next setlist song in Performance. Exiting
+  // Performance returns to the normal song view as today. Not for a brand-new
+  // song (opens normally so it can be filled in), not on desktop, and not for
+  // the normal view's setlist Prev/Next (openSong), which are not new opens.
+  const openTappedSong = (target: Extract<View, { kind: "editor" }>) => {
+    const touch = typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0;
+    if (!touch || view.kind === "editor" || newSongIdsRef.current.has(target.songId)) {
+      navigateTo(target);
+      return;
+    }
+    presentKeyRef.current = target.songId;
+    const songId = target.setlistId ? presenterSongId(target.setlistId, target.songId) : target.songId;
+    setPresentActive(true);
+    setView({ ...target, songId });
+  };
+  const openSongTapped = (id: string, opts?: { setlistId?: string; folderId?: string }) => { markSongOpened(id); openTappedSong(songOpenView(id, opts)); };
 
   const handleImportPasted = (song: Song, aiIntent = false) => {
     if (!guardOnline()) return;
@@ -3970,7 +3994,7 @@ export default function Home() {
           {view.kind === "library" && songsLoaded && (
             <Library
               songs={librarySongs.filter(s => s.userId === user.id)}
-              onOpen={openSong}
+              onOpen={openSongTapped}
               onToggleFavorite={toggleFavorite}
               onDelete={deleteSong}
               onSaveAsCopy={librarySaveAsCopy}
@@ -4133,7 +4157,7 @@ export default function Home() {
               onRemoveSong={removeSongFromFolder}
               onToggleFavorite={toggleFavorite}
               onCommitOrder={commitSetlistOrder}
-              onOpenSong={openSong}
+              onOpenSong={openSongTapped}
               libraryView={libraryView}
               onLibraryViewChange={setLibraryView}
               onUpdateDate={updateFolderDate}
@@ -4175,7 +4199,7 @@ export default function Home() {
             </div>
           )}
           {view.kind === "groups" && groupsLoaded && (
-            <GroupsView userId={user.id} groups={groups} groupMembers={groupMembers} groupSongs={groupSongs} songs={librarySongs} folders={folders} onCreateGroup={gatedCreateTeam} onUpdateGroup={updateGroupName} onAddMember={gatedAddMember} onSetMemberRole={setMemberRole} onRemoveMember={removeGroupMember} onTransferOwnership={transferTeamOwnership} onReorderMembers={reorderTeamMembers} onSetMemberInstrument={setMemberInstrument} onShareSong={shareGroupSong} onUnshareSong={unshareGroupSong} onDeleteGroup={deleteGroup} onOpenSong={(id, teamId) => { markSongOpened(id); navigateTo({ kind: "editor", songId: id, fromTeamId: teamId }); }} initialTeamTab={view.kind === "groups" ? view.teamTab : undefined} onOpenSetlist={(id, teamId) => navigateTo({ kind: "folders", subview: id, tab: "setlists", fromTeamId: teamId })} showToast={showToast} selectedTeamId={view.kind === "groups" ? (view.teamId ?? null) : null} onSelectTeam={(id) => navigateTo({ kind: "groups", teamId: id ?? undefined })}/>
+            <GroupsView userId={user.id} groups={groups} groupMembers={groupMembers} groupSongs={groupSongs} songs={librarySongs} folders={folders} onCreateGroup={gatedCreateTeam} onUpdateGroup={updateGroupName} onAddMember={gatedAddMember} onSetMemberRole={setMemberRole} onRemoveMember={removeGroupMember} onTransferOwnership={transferTeamOwnership} onReorderMembers={reorderTeamMembers} onSetMemberInstrument={setMemberInstrument} onShareSong={shareGroupSong} onUnshareSong={unshareGroupSong} onDeleteGroup={deleteGroup} onOpenSong={(id, teamId) => { markSongOpened(id); openTappedSong({ kind: "editor", songId: id, fromTeamId: teamId }); }} initialTeamTab={view.kind === "groups" ? view.teamTab : undefined} onOpenSetlist={(id, teamId) => navigateTo({ kind: "folders", subview: id, tab: "setlists", fromTeamId: teamId })} showToast={showToast} selectedTeamId={view.kind === "groups" ? (view.teamId ?? null) : null} onSelectTeam={(id) => navigateTo({ kind: "groups", teamId: id ?? undefined })}/>
           )}
         </main>
       </div>
@@ -4300,7 +4324,7 @@ export default function Home() {
       {searchOpen && (
         <SongSearchSheet
           findInLibrary={findSongInLibrary}
-          onOpenExisting={(songId) => { setSearchOpen(false); setAddTargetFolderId(null); navigateTo({ kind: "editor", songId }); }}
+          onOpenExisting={(songId) => { setSearchOpen(false); setAddTargetFolderId(null); openTappedSong({ kind: "editor", songId }); }}
           onCreateWithAi={handleSearchCreate}
           onRequireUpgrade={() => setUpgradeModal({ reason: "AI song search" })}
           // Dead end in online search → straight into the reliable path,
