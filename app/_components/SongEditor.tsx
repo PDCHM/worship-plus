@@ -4446,7 +4446,7 @@ export default function SongEditor({
               toggling controls. Subtle surface background (matches the chart, never
               a dark tab). The root's paddingTop clears this fixed header. */}
           <div ref={presentHeaderRef} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
-            className="fixed inset-x-0 top-0 z-[2] flex flex-col gap-0.5 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/70"
+            className="fixed inset-x-0 top-0 z-[2] flex flex-col gap-0.5 bg-white dark:bg-slate-950 border-b border-slate-200/70 dark:border-slate-800/70"
             data-present-header
             style={{ paddingTop: `calc(max(env(safe-area-inset-top, 0px), ${statusBarFloor}px) + 0.25rem)`, paddingBottom: "0.2rem", paddingLeft: "calc(env(safe-area-inset-left, 0px) + 0.6rem)", paddingRight: "calc(env(safe-area-inset-right, 0px) + 0.6rem)" }}>
             {/* Controls bar: back · title · Key/Capo · # · Columns · Layout · ✎ · ⚙ · Lock.
