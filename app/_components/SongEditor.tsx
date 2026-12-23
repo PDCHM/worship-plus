@@ -1848,10 +1848,10 @@ export default function SongEditor({
   // Fullscreen top bar — width cascade. The bar measures its OWN width (never
   // the device) and, as room runs out, steps down in this order:
   //   0  everything full, one line
-  //   1  ✎ markup folds into ⚙ Quick Actions (Tools → Highlighter / markup)
+  //   (1  retired: ✎ Markup / draw used to fold into ⚙ — it is now always shown)
   //   2  Columns + Scroll/Fit become compact chips (each opens its full picker)
-  //   3  Key · Capo (+ the chips) wrap to a second line
-  // Back, title, Key/Capo, #, ⚙ and Lock are always shown. Presentation only:
+  //   3  Key · Capo (+ the chips + ✎ Markup / draw) wrap to a second line
+  // Back, title, Key/Capo, #, ✎, ⚙ and Lock are always shown. Presentation only:
   // every control keeps its exact behaviour. Widths of pieces that are folded
   // away are remembered from when they were last on screen, so the decision
   // never depends on the current fold (no flip-flopping).
@@ -1874,10 +1874,10 @@ export default function SongEditor({
     const t = row.querySelector<HTMLElement>("[data-present-title] > span");
     const title = Math.max(88, Math.min(160, (t?.scrollWidth ?? 0) + 2));
     const items = row.querySelectorAll(":scope > :not([data-pw-break])").length;
-    const fixed = w('[data-pw="back"]') + title + w("[data-present-keycapo]") + w('[aria-label="Toggle chord diagrams"]') + w("[data-qa-gear]") + w("[data-present-lock]") + Math.max(0, items - 1) * 8 + 2;
+    // ✎ Markup / draw is always on the bar now, so it counts as fixed.
+    const fixed = w('[data-pw="back"]') + title + w("[data-present-keycapo]") + w('[aria-label="Toggle chord diagrams"]') + c.markup + w("[data-qa-gear]") + w("[data-present-lock]") + Math.max(0, items - 1) * 8 + 2;
     const avail = row.clientWidth;
-    const need1 = fixed + full;
-    const next = need1 + c.markup <= avail ? 0 : need1 <= avail ? 1 : fixed + compact <= avail ? 2 : 3;
+    const next = fixed + full <= avail ? 0 : fixed + compact <= avail ? 2 : 3;
     setPresentFold((f) => (f === next ? f : next));
     if (next < 2) setPresentPick(null);
   }, []);
@@ -4557,23 +4557,22 @@ export default function SongEditor({
                 </div>
               </div>
               )}
-              {/* Markup + ⚙ Quick Actions — after the toggles; the gear sits
-                  just left of the Lock. When room runs out (fold ≥ 1) ✎ folds
-                  into ⚙ (Tools → Highlighter / markup). */}
+              {/* Markup / draw — ALWAYS shown, right after the Fit/Scroll toggle
+                  (never folds into ⚙). Same toggle as the normal toolbar's ✎:
+                  pen by default, highlighter in the markup tools. When Key ·
+                  Capo wrap (fold 3) it follows the Scroll chip on line 2. */}
+              <button type="button" onClick={toggleMarkup} data-pw="markup"
+                disabled={!online && !markupMode}
+                title={!online && !markupMode ? "Markup / draw needs a connection" : markupMode ? "Exit Markup / draw" : "Markup / draw"}
+                aria-pressed={markupMode}
+                aria-label="Markup / draw"
+                className={"w-7 h-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-40 " + (presentFold >= 3 ? "order-[13] " : "") + (markupMode
+                  ? SELECTED
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60")}>
+                <HighlighterIcon />
+              </button>
+              {/* ⚙ Quick Actions — the gear sits just left of the Lock. */}
               <div className="flex items-center gap-1.5 shrink-0">
-                {/* Markup (draw) on stage — same toggle as the toolbar's. */}
-                {presentFold < 1 && (
-                <button type="button" onClick={toggleMarkup} data-pw="markup"
-                  disabled={!online && !markupMode}
-                  title={!online && !markupMode ? "Markup needs a connection" : markupMode ? "Exit markup mode" : "Markup — draw on the chart"}
-                  aria-pressed={markupMode}
-                  aria-label={markupMode ? "Exit markup mode" : "Enter markup mode"}
-                  className={"w-7 h-7 rounded-lg flex items-center justify-center shrink-0 disabled:opacity-40 " + (markupMode
-                    ? SELECTED
-                    : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/60")}>
-                  <HighlighterIcon />
-                </button>
-                )}
                 {renderQuickActionsGear("h-7 w-7")}
               </div>
               {/* Stage Lock — ALWAYS visible (not tap-gated) so the leader can
@@ -6244,7 +6243,9 @@ export default function SongEditor({
           onExport={() => { setQuickActionsOpen(false); onExport(); }}
           onPrint={() => { setQuickActionsOpen(false); setPreviewOpen(true); }}
           onDeleteSong={canEdit ? () => { setQuickActionsOpen(false); setConfirmDeleteOpen(true); } : undefined}
-          onToggleMarkup={presenting && presentFold >= 1 ? () => { setQuickActionsOpen(false); toggleMarkup(); } : undefined}
+          // Markup / draw is always a visible button on the Performance bar now,
+          // so the ⚙ Tools entry (only ever shown in Performance) is not passed.
+          onToggleMarkup={undefined}
           markupOn={markupMode}
           markupDisabled={!online && !markupMode}
         />
