@@ -4675,7 +4675,7 @@ export default function SongEditor({
           <div data-present-bar onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}
               // Inset equally on both sides (the floating gear that used to sit
               // to its right on narrow screens now lives in the top bar).
-              className="fixed z-[2] mx-auto max-w-[560px] flex items-center gap-1 sm:gap-1.5 px-1 py-1 rounded-[14px] bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-[#e7e2f7] dark:border-slate-700 shadow-lg shadow-violet-900/10 dark:shadow-black/40"
+              className="fixed z-[2] mx-auto max-w-[560px] flex items-center gap-1 sm:gap-1.5 px-1 py-1 rounded-[14px] bg-white dark:bg-slate-900 border border-[#e7e2f7] dark:border-slate-700 shadow-lg shadow-violet-900/10 dark:shadow-black/40"
               style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 0.6rem)", left: "calc(env(safe-area-inset-left, 0px) + 0.6rem)", right: "calc(env(safe-area-inset-right, 0px) + 0.6rem)" }}>
               <button type="button" onClick={() => { goPrev(); revealControls(); }} aria-label="Previous section"
                 aria-disabled={!navHasPrev || undefined} data-nav-dim={!navHasPrev || undefined}
