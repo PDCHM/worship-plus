@@ -27,7 +27,6 @@ import UpgradeModal from "@/app/_components/UpgradeModal";
 import SupportModal from "@/app/_components/SupportModal";
 import { InstallHeaderButton } from "@/app/_components/InstallApp";
 import UpdateAppButton from "@/app/_components/UpdateAppButton";
-import Wordmark from "@/app/_components/Wordmark";
 import { isPaidPlan, PLANS, type Plan } from "@/lib/plans";
 import { FREE_MODEL } from "@/lib/flags";
 import { usePlan } from "@/lib/usePlan";
@@ -4551,7 +4550,8 @@ function TopNav({
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <button type="button" onClick={onHome} aria-label="Worship+ home" className="flex items-center shrink-0">
-            <Wordmark className="h-9 w-auto" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/worship-plus-wordmark.png" alt="Worship+" className="h-9 w-auto" draggable={false} />
           </button>
         </div>
         <div className="flex items-center gap-2 shrink-0">
