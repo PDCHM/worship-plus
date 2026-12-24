@@ -3963,7 +3963,7 @@ export default function Home() {
       />
 
       <div className="flex-1 min-h-0">
-        <div onClick={closeOverlaySidebar} aria-hidden="true" className={"fixed inset-x-0 bottom-0 top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-30 bg-black/40 transition-opacity duration-200 print:hidden lg:hidden " + (sidebarOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none")} />
+        <div onClick={closeOverlaySidebar} aria-hidden="true" className={"fixed inset-x-0 bottom-0 top-[var(--wp-header-bottom,calc(3.5rem+env(safe-area-inset-top,0px)))] z-30 bg-black/40 transition-opacity duration-200 print:hidden lg:hidden " + (sidebarOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none")} />
         <Sidebar
           view={view}
           onNavigate={navigateTo}
@@ -4625,6 +4625,39 @@ const TEAM_ICON = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" st
 const SETLIST_ICON = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>;
 const FOLDER_ICON = <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>;
 
+// The app header is in normal flow (not sticky), so it scrolls away. The
+// fixed sidebar and its overlay scrim track its bottom edge via this CSS
+// variable: under the header at the top of the page, rising to the top of the
+// screen as it scrolls off, so no strip of page shows above them. Updated
+// synchronously in the scroll handler (same frame, no lag). Falls back to the
+// header's fixed height (3.5rem + safe area) before this runs.
+function useHeaderBottomVar() {
+  useEffect(() => {
+    const root = document.documentElement;
+    let last = -1;
+    const update = () => {
+      const header = document.querySelector<HTMLElement>("[data-app-header]");
+      if (!header) return;
+      const bottom = Math.max(0, Math.round(header.getBoundingClientRect().bottom));
+      if (bottom === last) return;
+      last = bottom;
+      root.style.setProperty("--wp-header-bottom", bottom + "px");
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    const header = document.querySelector<HTMLElement>("[data-app-header]");
+    if (ro && header) ro.observe(header);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      ro?.disconnect();
+      root.style.removeProperty("--wp-header-bottom");
+    };
+  }, []);
+}
+
 function Sidebar({
   view, onNavigate, folders, groups, songsCount, sidebarOpen, desktopCollapsed, onClose,
   onAddSong, onCreateFolder, onCreateSetlist, onCreateTeam, currentUserId,
@@ -4643,6 +4676,7 @@ function Sidebar({
   onCreateSetlist: (name: string) => void | Promise<unknown>;
   onCreateTeam: (name: string) => void | Promise<unknown>;
 }) {
+  useHeaderBottomVar();
   const isLibrary = (filter: "all" | "favorites" | "recent") =>
     view.kind === "library" && view.filter === filter;
   const isFolderActive = (id: string) =>
@@ -4690,7 +4724,7 @@ function Sidebar({
 
   return (
     <aside className={
-      "fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] bottom-0 left-0 z-40 w-[240px] flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-3 gap-0.5 overflow-y-auto transition-transform duration-200 ease-in-out print:hidden lg:shadow-none " +
+      "fixed top-[var(--wp-header-bottom,calc(3.5rem+env(safe-area-inset-top,0px)))] bottom-0 left-0 z-40 w-[240px] flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 py-3 gap-0.5 overflow-y-auto transition-transform duration-200 ease-in-out print:hidden lg:shadow-none " +
       // Below lg (phone / portrait tablet) the panel is an overlay driven by
       // sidebarOpen; at lg+ it is an in-flow column (main is padded by 240px)
       // that ☰ or performance mode slides off-screen.
