@@ -4550,7 +4550,7 @@ function TopNav({
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <button type="button" onClick={onHome} aria-label="Worship+ home" className="flex items-center shrink-0">
-            <Image src="/worship-plus-wordmark.png" alt="Worship+" width={1404} height={477} className="h-9 w-auto object-contain" priority />
+            <Image src="/worship-plus-wordmark.png" alt="Worship+" width={1404} height={477} className="h-9 w-auto object-contain" priority unoptimized />
           </button>
         </div>
         <div className="flex items-center gap-2 shrink-0">
