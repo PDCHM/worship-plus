@@ -4,6 +4,7 @@ import { useEffect } from "react";
 // Side effect: start listening for `beforeinstallprompt` as early as possible
 // on every page (it can fire before any install button mounts).
 import "@/lib/installPrompt";
+import { checkForAppUpdate, swUrlFor } from "@/lib/appUpdate";
 
 /**
  * Registers the PWA service worker. Production-only so local dev (Turbopack) is
@@ -21,7 +22,9 @@ import "@/lib/installPrompt";
  * app becomes visible or gains focus (at most every 30s, online only) it asks
  * /api/version for the live deploy's sha. If that differs from the build this
  * page runs, it registers `/sw.js?v=<new sha>` so the new worker installs.
- * registration.update() also runs, to catch a change to sw.js itself.
+ * registration.update() also runs, to catch a change to sw.js itself. The
+ * version check itself lives in lib/appUpdate and is shared with the header's
+ * Update button (red dot when a newer deploy is live; tap to update now).
  *
  * Never mid-song: when the new worker takes over, the page reloads only at a
  * safe moment —
@@ -39,9 +42,6 @@ const REOPEN_GRACE_MS = 15_000; // a takeover this soon after a reopen may reloa
 const RELOAD_GAP_MS = 60_000; // never auto-reload twice within this (no loops)
 const RELOADED_AT_KEY = "wp-sw-reloaded-at";
 
-const swUrlFor = (id: string) => "/sw.js" + (id ? "?v=" + encodeURIComponent(id) : "");
-const usableBuild = (id: unknown): id is string =>
-  typeof id === "string" && id.length > 0 && id.length <= 64 && id !== "dev" && /^[\w.-]+$/.test(id);
 
 export default function ServiceWorkerRegister() {
   useEffect(() => {
@@ -108,13 +108,12 @@ export default function ServiceWorkerRegister() {
         registration.update().catch(() => {});
         // A new deploy: sw.js bytes don't change between deploys (the version
         // is in its URL), so ask which build is live and register its worker.
-        const res = await fetch("/api/version", { cache: "no-store" });
-        if (!res.ok) return;
-        const data: unknown = await res.json();
-        const live = (data as { build?: unknown } | null)?.build;
-        if (!usableBuild(live) || !usableBuild(buildId) || live === buildId || live === registeredBuild) return;
-        registeredBuild = live;
-        registration = await sw.register(swUrlFor(live));
+        // The check is shared with the header's Update button (lib/appUpdate),
+        // which also shows its red dot from this result.
+        const result = await checkForAppUpdate();
+        if (result.status !== "available" || result.build === registeredBuild) return;
+        registeredBuild = result.build;
+        registration = await sw.register(swUrlFor(result.build));
       } catch {
         // Offline, endpoint missing, malformed reply, API unavailable: try
         // again on the next resume.

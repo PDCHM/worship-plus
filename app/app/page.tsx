@@ -26,6 +26,7 @@ import SongSearchSheet, { type SongSearchResult } from "@/app/_components/SongSe
 import UpgradeModal from "@/app/_components/UpgradeModal";
 import SupportModal from "@/app/_components/SupportModal";
 import { InstallHeaderButton } from "@/app/_components/InstallApp";
+import UpdateAppButton from "@/app/_components/UpdateAppButton";
 import { isPaidPlan, PLANS, type Plan } from "@/lib/plans";
 import { FREE_MODEL } from "@/lib/flags";
 import { usePlan } from "@/lib/usePlan";
@@ -4555,6 +4556,9 @@ function TopNav({
         <div className="flex items-center gap-2 shrink-0">
           {/* Add to Home Screen — hidden when installed / standalone. */}
           <InstallHeaderButton />
+          {/* Update app — red dot when a newer deploy is live; tap to update
+              now (or check, when already current). */}
+          <UpdateAppButton />
           {/* Support Worship+ — optional Ko-fi tip jar. Plain purple icon (no
               circle or ring); the 36px button keeps a comfortable tap target.
               Opens SupportModal. */}
@@ -4858,7 +4862,7 @@ function BottomTabs({ view, onNavigate, onAdd }: { view: View; onNavigate: (v: V
     // so its top edge sits at 64px — exactly where the old edge-to-edge bar's
     // did. Everything positioned against it (main pb-20, toasts, bulk-action
     // pill) keeps clearing it unchanged. Barely-there lavender + soft violet shadow.
-    <nav data-bottom-nav className="md:hidden fixed bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-30 h-14 px-2 rounded-full bg-[#f3f0ff]/95 dark:bg-[#1d1832]/95 ring-1 ring-violet-200/80 dark:ring-violet-900/60 shadow-lg shadow-violet-900/10 dark:shadow-black/40 backdrop-blur-md flex items-stretch print:hidden">
+    <nav data-bottom-nav className="md:hidden fixed bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] left-3 right-3 z-30 h-14 px-2 rounded-full bg-[#f3f0ff] dark:bg-[#1d1832] ring-1 ring-violet-200/80 dark:ring-violet-900/60 shadow-lg shadow-violet-900/10 dark:shadow-black/40 flex items-stretch print:hidden">
       <BottomTab active={isSongsTab} onClick={() => onNavigate({ kind: "library", filter: "all" })} label="Songs"
         icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 17V5l12-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="15" r="3"/></svg>} />
       <BottomTab active={view.kind === "folders" && view.tab === "folders"} onClick={() => onNavigate({ kind: "folders", subview: "all", tab: "folders" })} label="Folders"
