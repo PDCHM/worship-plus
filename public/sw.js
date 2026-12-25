@@ -26,7 +26,7 @@ const VERSION = new URL(self.location.href).searchParams.get("v") || "static";
 // time update check — even when an old page is too broken to boot and run
 // ServiceWorkerRegister — and the new cache names make activate purge every
 // cache the old worker filled (a stale shell can't survive an update).
-const REVISION = 4; // r4: force cache purge to deliver iOS status-bar fix (r3: manifest no longer precached / intercepted)
+const REVISION = 5; // r5: cache purge to deliver pinned-header blur fix (r4: iOS status-bar fix; r3: manifest no longer precached / intercepted)
 const STATIC_CACHE = `wp-static-${VERSION}-r${REVISION}`;
 const PAGES_CACHE = `wp-pages-${VERSION}-r${REVISION}`;
 // A navigation that hasn't answered in this long is served from the cached
