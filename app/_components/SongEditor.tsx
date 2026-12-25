@@ -1825,7 +1825,7 @@ export default function SongEditor({
   // reporting a 0 inset, so the title ended up behind the clock/icons. When the
   // installed app fills the whole screen height in portrait and the inset is 0,
   // reserve a status bar's height (28px) instead. A browser tab, or a phone that
-  // reports its inset, is unchanged.
+  // reports its inset, is unchanged. Android only: iPhone/iPad are excluded.
   const [statusBarFloor, setStatusBarFloor] = useState(0);
   useEffect(() => {
     if (!presenting) return;
@@ -1839,7 +1839,12 @@ export default function SongEditor({
       const touch = window.matchMedia?.("(pointer: coarse)").matches;
       const portrait = window.innerHeight > window.innerWidth;
       const fillsScreen = window.innerHeight >= (window.screen?.height ?? Infinity) - 56;
-      setStatusBarFloor(installed && touch && portrait && fillsScreen && inset < 1 ? 28 : 0);
+      // Android only. iPhone/iPad installed apps use the solid "default"
+      // status bar (layout.tsx), so the page already starts below it with a 0
+      // inset and nearly fills the screen — this floor would add a spurious
+      // 28px gap there.
+      const android = /Android/i.test(navigator.userAgent);
+      setStatusBarFloor(android && installed && touch && portrait && fillsScreen && inset < 1 ? 28 : 0);
     };
     check();
     window.addEventListener("resize", check);
