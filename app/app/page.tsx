@@ -27,6 +27,7 @@ import UpgradeModal from "@/app/_components/UpgradeModal";
 import SupportModal from "@/app/_components/SupportModal";
 import { InstallHeaderButton } from "@/app/_components/InstallApp";
 import UpdateAppButton from "@/app/_components/UpdateAppButton";
+import { touchLastSeen } from "@/lib/lastSeen";
 import { isPaidPlan, PLANS, type Plan } from "@/lib/plans";
 import { FREE_MODEL } from "@/lib/flags";
 import { usePlan } from "@/lib/usePlan";
@@ -1161,6 +1162,9 @@ export default function Home() {
         // Refresh the offline identity on every successful ONLINE boot, so the
         // no-network path always has a current answer to "who is signed in".
         if (!authOffline) void cacheSetIdentity(u.id, u.email ?? null, u.user_metadata ?? {});
+        // "Last active" for the admin dashboard: at most once an hour (also
+        // throttled server-side). Fire-and-forget; never blocks or errors.
+        if (!authOffline) touchLastSeen(supabase, u.id);
 
         // ── Offline cache seed (Phase 2) ──────────────────────────────────
         // Hydrate state from IndexedDB FIRST, so the library paints instantly
