@@ -99,12 +99,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    // "default", not "black-translucent": on iOS 26+ an installed app with a
-    // translucent status bar + viewportFit "cover" gets the system's scroll-edge
-    // blur painted over the top of the page (header logo/icons looked soft).
-    // With "default" iOS draws a solid status bar and the page starts below
-    // it, so env(safe-area-inset-top) is 0 there.
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Worship+",
     // iOS ignores manifest background_color, so without these the installed
     // app launches on white/gray. PLAIN #020617, no logo — the in-app
@@ -195,11 +190,10 @@ export const viewport: Viewport = {
   // app's launch splash the head script below prepends a dark theme-color meta
   // (first match wins) and the page removes it once the splash fades.
   themeColor: "#735fee",
-  // Draw edge-to-edge so the installed app gets real env(safe-area-inset-*)
-  // values for the side notch and home indicator; every bar that touches a
-  // screen edge pads itself with them (top bar, bottom nav, sheets, toasts,
-  // floating controls). The top inset is 0 on iOS now that the status bar is
-  // "default" (solid, page starts below it).
+  // Draw edge-to-edge so the installed iPhone app (statusBarStyle
+  // "black-translucent") gets real env(safe-area-inset-*) values; every bar
+  // that touches a screen edge pads itself with them (top bar, bottom nav,
+  // sheets, toasts, floating controls).
   viewportFit: "cover",
 };
 
